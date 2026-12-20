@@ -37,8 +37,13 @@ export const EMPH = "cubic-bezier(.2,0,0,1)";
 export const DECEL = "cubic-bezier(.05,.7,.1,1)";
 export const ACCEL = "cubic-bezier(.3,0,.8,.15)";
 
-export const reduced = () =>
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
+// the toggle in the header wins over the system setting
+export const reduced = () => {
+  const m = document.documentElement.dataset.motion;
+  return m
+    ? m === "reduce"
+    : matchMedia("(prefers-reduced-motion: reduce)").matches;
+};
 
 // set both so browsers without css `d` still draw the shape
 export function setD(p: Element, d: string) {
@@ -58,6 +63,10 @@ const ICONS = {
   arrow: "M5 12h14M13 6l6 6-6 6",
   lock: "M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9h-13z",
   search: "M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.2-4.2",
+  open: "M14 5h5v5M19 5l-8 8M17.5 13.5V19h-12V6.5H11",
+  clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.2l2.8 1.8",
+  brain:
+    "M12 5a3 3 0 1 0-6 .1 4 4 0 0 0-2.5 5.8 4 4 0 0 0 .6 6.6A4 4 0 1 0 12 18zM12 5a3 3 0 1 1 6 .1 4 4 0 0 1 2.5 5.8 4 4 0 0 1-.6 6.6A4 4 0 1 1 12 18zM15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4M6 18a4 4 0 0 1-2-.5M20 17.5a4 4 0 0 1-2 .5",
 } as const;
 
 export function icon(name: keyof typeof ICONS, size = 16, width = 2.2) {
@@ -160,6 +169,11 @@ export function pulse(el: Element | null | undefined) {
   );
 }
 
+// how much css zoom scales an element, so measured pixels can be turned back into css pixels
+export function zoomOf(el: HTMLElement) {
+  return el.getBoundingClientRect().width / el.offsetWidth || 1;
+}
+
 export function rects(root: ParentNode, attr: string) {
   const m = new Map<string, DOMRect>();
   root
@@ -179,10 +193,11 @@ export function flip(
   root.querySelectorAll<HTMLElement>(`[${attr}]`).forEach(el => {
     const id = el.getAttribute(attr)!;
     const b = el.getBoundingClientRect();
+    const z = zoomOf(el);
     const a = prev.get(id);
     if (a) {
-      const dx = a.left - b.left;
-      const dy = a.top - b.top;
+      const dx = (a.left - b.left) / z;
+      const dy = (a.top - b.top) / z;
       if (Math.abs(dx) + Math.abs(dy) > 1)
         el.animate(
           [{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }],
@@ -196,7 +211,7 @@ export function flip(
         [
           {
             transformOrigin: "0 0",
-            transform: `translate(${f.left - b.left}px,${f.top - b.top}px) scale(${(f.width / b.width).toFixed(3)},${(f.height / b.height).toFixed(3)})`,
+            transform: `translate(${(f.left - b.left) / z}px,${(f.top - b.top) / z}px) scale(${(f.width / b.width).toFixed(3)},${(f.height / b.height).toFixed(3)})`,
             opacity: 0.7,
           },
           { transformOrigin: "0 0", transform: "none", opacity: 1 },

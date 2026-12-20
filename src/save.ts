@@ -57,15 +57,24 @@ async function freeName(dir: FileSystemDirectoryHandle, name: string) {
   }
 }
 
+// where each file ended up; the handle lets history find it again later
+export type Placed = {
+  out: Out;
+  where: "downloads" | "file" | "folder";
+  name: string;
+  handle?: FileSystemFileHandle;
+  dir?: string;
+};
+
 // false when the person closed the picker
-export async function save(outs: Out[], dest: Dest): Promise<boolean> {
+export async function save(outs: Out[], dest: Dest): Promise<Placed[] | false> {
   if (!outs.length) return false;
   if (dest === "downloads" || !canAsk) {
     for (let i = 0; i < outs.length; i++) {
       download(outs[i]);
       if (i < outs.length - 1) await new Promise(r => setTimeout(r, 250));
     }
-    return true;
+    return outs.map(out => ({ out, where: "downloads", name: out.name }));
   }
   try {
     if (outs.length === 1) {
@@ -83,18 +92,27 @@ export async function save(outs: Out[], dest: Dest): Promise<boolean> {
         ],
       });
       await write(handle, o);
-      return true;
+      return [{ out: o, where: "file", name: handle.name, handle }];
     }
     const dir = await w.showDirectoryPicker!({
       id: "press",
       mode: "readwrite",
     });
-    for (const o of outs)
-      await write(
-        await dir.getFileHandle(await freeName(dir, o.name), { create: true }),
-        o
-      );
-    return true;
+    const placed: Placed[] = [];
+    for (const o of outs) {
+      const handle = await dir.getFileHandle(await freeName(dir, o.name), {
+        create: true,
+      });
+      await write(handle, o);
+      placed.push({
+        out: o,
+        where: "folder",
+        name: handle.name,
+        handle,
+        dir: dir.name,
+      });
+    }
+    return placed;
   } catch (e) {
     if ((e as DOMException).name === "AbortError") return false;
     throw e;

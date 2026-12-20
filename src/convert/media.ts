@@ -2,6 +2,7 @@ import coreURL from "@ffmpeg/core?url";
 import wasmURL from "@ffmpeg/core/wasm?url";
 import { FFFSType, FFmpeg } from "@ffmpeg/ffmpeg";
 
+import { errInfo, log, scrub } from "../log";
 import { PressError, out, type Ctx, type Out } from "./core";
 import { decode, encode } from "./image";
 
@@ -13,12 +14,15 @@ function ffmpeg() {
   if (inst) return Promise.resolve(inst);
   return (loading ??= (async () => {
     const f = new FFmpeg();
+    const start = performance.now();
     try {
       await f.load({ coreURL, wasmURL });
     } catch (e) {
       loading = null;
+      log("ffmpeg.load.fail", errInfo(e), "error");
       throw e;
     }
+    log("ffmpeg.load", { ms: Math.round(performance.now() - start) });
     inst = f;
     return f;
   })());
@@ -134,7 +138,8 @@ export async function mediaTo(ctx: Ctx): Promise<Out> {
   await ff.mount(FFFSType.WORKERFS, { files: [ctx.file] }, dir);
   try {
     let ok = false;
-    for (const args of tries) {
+    for (const [i, args] of tries.entries()) {
+      const start = performance.now();
       const code = await ff.exec([
         "-hide_banner",
         "-y",
@@ -143,6 +148,14 @@ export async function mediaTo(ctx: Ctx): Promise<Out> {
         ...args,
         outPath,
       ]);
+      log("ffmpeg.exec", {
+        trace: ctx.trace,
+        attempt: i + 1,
+        of: tries.length,
+        mode: args.includes("copy") ? "copy" : "encode",
+        code,
+        ms: Math.round(performance.now() - start),
+      });
       if (code === 0) {
         ok = true;
         break;
@@ -150,7 +163,14 @@ export async function mediaTo(ctx: Ctx): Promise<Out> {
       ctx.progress(0);
     }
     if (!ok) {
-      console.warn("ffmpeg failed:\n" + logs.join("\n"));
+      log(
+        "ffmpeg.fail",
+        {
+          trace: ctx.trace,
+          tail: logs.slice(-12).map(l => scrub(l, [ctx.file.name])),
+        },
+        "warn"
+      );
       const silent =
         ctx.cat === "audio" &&
         logs.some(l =>

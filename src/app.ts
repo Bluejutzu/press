@@ -9,9 +9,18 @@ import {
   type Src,
   type Target,
 } from "./formats";
+import { mountDock, record, rememberToggle, type Entry } from "./history";
 import { lang, onLang, setLang, t, type Key, type Lang } from "./i18n";
+import { errInfo, ext, log, trace } from "./log";
 import { openMenu } from "./menu";
-import { canAsk, save, storeDest, storedDest, type Dest } from "./save";
+import {
+  canAsk,
+  save,
+  storeDest,
+  storedDest,
+  type Dest,
+  type Placed,
+} from "./save";
 import { thumbFor } from "./thumbs";
 import {
   ACCEL,
@@ -57,6 +66,7 @@ type Job = {
   error?: string;
   thumb: string | null;
   outThumb: string | null;
+  trace?: string;
   ctrl?: AbortController;
   el: HTMLElement;
   ui: ReturnType<typeof rowParts>;
@@ -202,11 +212,63 @@ function syncTheme() {
 }
 
 function setTheme(dark: boolean) {
+  log("pref.theme", { theme: dark ? "dark" : "light" });
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   try {
     localStorage.setItem("press.theme", dark ? "dark" : "light");
   } catch {}
   syncTheme();
+}
+
+// ---------- motion toggle ----------
+
+try {
+  const m = localStorage.getItem("press.motion");
+  if (m === "reduce" || m === "full")
+    document.documentElement.dataset.motion = m;
+} catch {}
+
+const motionLines = s("path", {
+  class: "motion-lines",
+  d: "M3 8h5M2 12h6M3 16h5",
+});
+const motionDot = s("circle", { class: "motion-dot", cx: 15, cy: 12, r: 4.5 });
+const motionBtn = h(
+  "button",
+  {
+    class: "icon-btn lg hv press motion-btn",
+    onclick: () => {
+      const reduce = !reduced();
+      document.documentElement.dataset.motion = reduce ? "reduce" : "full";
+      try {
+        localStorage.setItem("press.motion", reduce ? "reduce" : "full");
+      } catch {}
+      log("pref.motion", { reduce });
+      syncMotion();
+    },
+  },
+  s(
+    "svg",
+    {
+      width: 22,
+      height: 22,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 2,
+      "stroke-linecap": "round",
+      "aria-hidden": "true",
+    },
+    motionLines,
+    motionDot
+  )
+);
+
+function syncMotion() {
+  const r = reduced();
+  motionBtn.classList.toggle("still", r);
+  motionBtn.setAttribute("aria-pressed", String(r));
+  motionBtn.setAttribute("aria-label", t(r ? "motionOn" : "motionOff"));
 }
 
 const header = h(
@@ -232,7 +294,7 @@ const header = h(
     ),
     h("span", {}, "Press")
   ),
-  h("div", { class: "top-end" }, langGroup, themeBtn)
+  h("div", { class: "top-end" }, langGroup, motionBtn, themeBtn)
 );
 
 // ---------- composer ----------
@@ -327,6 +389,7 @@ const toolbar = h(
   addInput,
   addLabel,
   setAll,
+  rememberToggle(),
   hint,
   sendBtn
 );
@@ -363,6 +426,42 @@ function syncHint() {
   }
 }
 
+// the three file icons pop in one after another
+function fanIn() {
+  if (reduced()) return;
+  [...restFan.children].forEach((g, i) =>
+    (g as SVGElement).animate(
+      [
+        { opacity: 0, transform: "translateY(16px) scale(.6)" },
+        { opacity: 1, transform: fanTf[i] },
+      ],
+      {
+        duration: 560,
+        delay: 140 + i * 90,
+        easing: "cubic-bezier(.34,1.45,.5,1)",
+        fill: "backwards",
+      }
+    )
+  );
+}
+
+// each letter gets its own span so they can slide in one by one
+function setTitle(text: string) {
+  if (title.getAttribute("aria-label") === text) return;
+  title.setAttribute("aria-label", text);
+  let i = 0;
+  title.replaceChildren(
+    ...text.split(" ").flatMap((w, n) => {
+      const word = h(
+        "span",
+        { class: "word", "aria-hidden": "true" },
+        ...[...w].map(c => h("span", { class: "ch", style: `--i:${i++}` }, c))
+      );
+      return n ? [" ", word] : [word];
+    })
+  );
+}
+
 function syncComposer() {
   const has = items.length > 0;
   if (has && !grid.isConnected) {
@@ -373,6 +472,7 @@ function syncComposer() {
     inner.prepend(empty);
     if (!reduced())
       empty.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350 });
+    fanIn();
   }
   const multi = items.length > 1;
   if (multi && setAll.hidden) {
@@ -422,8 +522,17 @@ function syncPill(it: Item) {
   it.remove.setAttribute("aria-label", t("remove", { name: it.file.name }));
 }
 
-function addFiles(files: File[]) {
+function addFiles(files: File[], via = "pick") {
   if (!files.length) return;
+  const formats: Record<string, number> = {};
+  for (const f of files)
+    formats[ext(f.name) || "?"] = (formats[ext(f.name) || "?"] || 0) + 1;
+  log("files.add", {
+    via,
+    count: files.length,
+    formats,
+    bytes: files.reduce((n, f) => n + f.size, 0),
+  });
   syncComposer();
   const start = items.length;
   for (const file of files) {
@@ -454,7 +563,11 @@ function addFiles(files: File[]) {
         h(
           "div",
           { class: "chip-text" },
-          h("div", { class: "chip-name", title: file.name }, file.name),
+          h(
+            "div",
+            { class: "chip-name", "data-tip": file.name, "data-tip-clip": "" },
+            file.name
+          ),
           h("div", { class: "chip-size mono" }, fmtSize(file.size))
         ),
         remove
@@ -495,6 +608,7 @@ function addFiles(files: File[]) {
 async function removeItem(id: number) {
   const it = items.find(i => i.id === id);
   if (!it) return;
+  log("files.remove", { fmt: it.src.fmt });
   if (menu?.for === id || menu?.for === "all") menu.close();
   items.splice(items.indexOf(it), 1);
   await leave(it.el, "chipout", 180);
@@ -521,7 +635,14 @@ function toggleMenu(forId: number | "all", anchor: HTMLButtonElement) {
     items: list.map(i => ({ src: i.src, target: i.target, name: i.file.name })),
     onPick: target => {
       const [c, f] = split(target);
-      for (const i of list) if (can(i.src, c, f) === true) i.target = target;
+      const ok = list.filter(i => can(i.src, c, f) === true);
+      for (const i of ok) i.target = target;
+      log("target.set", {
+        to: target,
+        files: list.length,
+        applied: ok.length,
+        from: [...new Set(list.map(i => i.src.fmt))],
+      });
       list.forEach(syncPill);
       syncHint();
     },
@@ -542,6 +663,7 @@ setAll.addEventListener("click", () =>
 function send() {
   const go = items.filter(ready);
   if (!go.length) return;
+  log("convert.queue", { count: go.length, skipped: items.length - go.length });
   menu?.close();
   const from = rects(grid, "data-fid");
   const prevRows = rects(rowsEl, "data-jid");
@@ -683,8 +805,33 @@ function rowParts(j: { id: number; file: File; src: Src }) {
     { class: "icon-btn md hv press", hidden: true },
     icon("retry", 16, 2)
   );
+  // when a conversion fails, try another format straight from the same file
+  const fmtBtn = h(
+    "button",
+    {
+      class: "pill hv press",
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      hidden: true,
+    },
+    h("span"),
+    h("span", { class: "chev" }, icon("down", 12, 2.4))
+  ) as HTMLButtonElement;
   const line = h("div", { class: "line", "aria-hidden": "true" });
-  return { cb, cbPath, g, th, badge, name, meta, pct, saveBtn, retryBtn, line };
+  return {
+    cb,
+    cbPath,
+    g,
+    th,
+    badge,
+    name,
+    meta,
+    pct,
+    saveBtn,
+    fmtBtn,
+    retryBtn,
+    line,
+  };
 }
 
 function makeJob(it: Item): Job {
@@ -697,6 +844,7 @@ function makeJob(it: Item): Job {
     h("div", { class: "row-text" }, ui.name, ui.meta),
     ui.pct,
     ui.saveBtn,
+    ui.fmtBtn,
     ui.retryBtn,
     ui.line
   );
@@ -721,12 +869,44 @@ function makeJob(it: Item): Job {
     syncHead();
   });
   ui.saveBtn.addEventListener("click", () => saveJobs([j]));
-  ui.retryBtn.addEventListener("click", () => {
+  const again = () => {
     j.state = "wait";
     j.p = 0;
     j.error = undefined;
     syncRow(j);
     pump();
+  };
+  ui.retryBtn.addEventListener("click", () => {
+    log("convert.retry", { trace: j.trace, to: j.target });
+    again();
+  });
+  ui.fmtBtn.addEventListener("click", () => {
+    if (menu) {
+      const same = menu.for === -j.id;
+      menu.close();
+      if (same) return;
+    }
+    const anchor = ui.fmtBtn;
+    anchor.setAttribute("aria-expanded", "true");
+    anchor.classList.add("open");
+    const m = openMenu({
+      anchor,
+      host: tray,
+      all: false,
+      items: [{ src: j.src, target: j.target, name: j.file.name }],
+      onPick: target => {
+        log("convert.switch", { trace: j.trace, from: j.target, to: target });
+        j.target = target;
+        again();
+      },
+      onClose: () => {
+        anchor.setAttribute("aria-expanded", "false");
+        anchor.classList.remove("open");
+        if (menu === handle) menu = null;
+      },
+    });
+    const handle = { close: m.close, for: -j.id };
+    menu = handle;
   });
   syncRow(j);
   return j;
@@ -750,7 +930,8 @@ function syncRow(j: Job) {
   const done = j.state === "done";
   const on = sel.has(j.id);
   ui.name.textContent = done ? j.out!.name : j.file.name;
-  ui.name.title = ui.name.textContent;
+  ui.name.dataset.tip = ui.name.textContent || "";
+  ui.name.setAttribute("data-tip-clip", "");
   let meta = `${j.src.fmt} → ${fmt} · ${fmtSize(j.file.size)}`;
   if (j.state === "wait") meta += ` · ${t("waiting")}`;
   if (j.state === "run" && j.status) meta = t(j.status);
@@ -762,6 +943,13 @@ function syncRow(j: Job) {
   ui.pct.textContent = `${Math.round(j.p * 100)}%`;
   ui.saveBtn.hidden = !done;
   ui.retryBtn.hidden = j.state !== "fail";
+  ui.fmtBtn.hidden = j.state !== "fail";
+  ui.fmtBtn.className = `pill hv press mono c-${cat}${ui.fmtBtn.classList.contains("open") ? " open" : ""}`;
+  (ui.fmtBtn.firstElementChild as HTMLElement).textContent = fmt;
+  ui.fmtBtn.setAttribute(
+    "aria-label",
+    t("pickLabel", { name: j.file.name, fmt })
+  );
   ui.saveBtn.setAttribute(
     "aria-label",
     t("save", { name: ui.name.textContent })
@@ -860,20 +1048,71 @@ function syncHead() {
 async function saveJobs(list: Job[]) {
   const outs = list.filter(j => j.state === "done").map(j => j.out!);
   if (!outs.length) return;
+  const start = performance.now();
   try {
     const ok = await save(outs, dest);
-    if (!ok) return;
+    if (!ok) return log("save.cancel", { dest, count: outs.length });
+    log("save", {
+      dest,
+      count: outs.length,
+      where: [...new Set(ok.map(p => p.where))],
+      bytes: outs.reduce((n, o) => n + o.blob.size, 0),
+      ms: Math.round(performance.now() - start),
+    });
     const what =
       outs.length === 1 ? outs[0].name : t("nFiles", { n: outs.length });
     toast(t(dest === "ask" && canAsk ? "savedTo" : "downloaded", { what }));
+    void remember(list, ok);
   } catch (e) {
-    console.error(e);
+    log(
+      "save.fail",
+      {
+        dest,
+        count: outs.length,
+        ...errInfo(
+          e,
+          outs.map(o => o.name)
+        ),
+      },
+      "error"
+    );
     toast(t("failed"), true);
   }
 }
 
+async function remember(list: Job[], placed: Placed[]) {
+  const entries: Entry[] = [];
+  for (const p of placed) {
+    const j = list.find(j => j.out === p.out);
+    if (!j) continue;
+    const [cat, fmt] = split(j.target);
+    const thumb = j.outThumb || j.thumb;
+    entries.push({
+      at: Date.now(),
+      name: p.name,
+      fmt: p.out.count ? "ZIP" : fmt,
+      cat: p.out.count ? "archive" : cat,
+      size: p.out.blob.size,
+      from: j.file.name,
+      where: p.where,
+      dir: p.dir,
+      handle: p.handle,
+      thumb: thumb
+        ? await fetch(thumb)
+            .then(r => r.blob())
+            .catch(() => undefined)
+        : undefined,
+    });
+  }
+  await record(entries);
+}
+
 async function removeJobs(ids: number[]) {
   const gone = jobs.filter(j => ids.includes(j.id));
+  log("rows.remove", {
+    count: gone.length,
+    running: gone.filter(j => j.state === "run").length,
+  });
   for (const j of gone) {
     j.ctrl?.abort();
     sel.delete(j.id);
@@ -1012,19 +1251,37 @@ async function run(j: Job) {
   j.state = "run";
   j.p = 0;
   j.ctrl = new AbortController();
+  j.trace = trace();
+  const start = performance.now();
+  const ms = () => Math.round(performance.now() - start);
+  log("convert.start", {
+    trace: j.trace,
+    from: j.src.fmt,
+    to: j.target,
+    bytes: j.file.size,
+  });
   syncRow(j);
   try {
     j.out = await convert(j.file, j.src, j.target, {
       signal: j.ctrl.signal,
+      trace: j.trace,
       progress: p => {
         j.p = Math.max(j.p, Math.min(1, p));
         j.ui.pct.textContent = `${Math.round(j.p * 100)}%`;
         j.ui.line.style.transform = `scaleX(${j.p.toFixed(3)})`;
       },
       status: k => {
+        if (k) log("convert.step", { trace: j.trace, step: k, ms: ms() });
         j.status = k;
         syncRow(j);
       },
+    });
+    log("convert.done", {
+      trace: j.trace,
+      ms: ms(),
+      bytes: j.out.blob.size,
+      ratio: +(j.out.blob.size / Math.max(1, j.file.size)).toFixed(3),
+      ...(j.out.count ? { parts: j.out.count, kind: j.out.countKind } : {}),
     });
     if (!jobs.includes(j)) return;
     j.state = "done";
@@ -1041,8 +1298,21 @@ async function run(j: Job) {
       );
     void outThumb(j);
   } catch (e) {
-    if (!jobs.includes(j) || (e as DOMException).name === "AbortError") return;
-    console.error(e);
+    if (!jobs.includes(j) || (e as DOMException).name === "AbortError") {
+      log("convert.abort", { trace: j.trace, ms: ms() });
+      return;
+    }
+    log(
+      "convert.fail",
+      {
+        trace: j.trace,
+        ms: ms(),
+        from: j.src.fmt,
+        to: j.target,
+        ...errInfo(e, [j.file.name]),
+      },
+      "error"
+    );
     j.state = "fail";
     j.status = null;
     j.error = e instanceof PressError ? t(e.key) : t("failed");
@@ -1139,7 +1409,7 @@ window.addEventListener("drop", e => {
   e.preventDefault();
   hideOverlay(true);
   const files = [...(e.dataTransfer?.files || [])];
-  setTimeout(() => addFiles(files), reduced() ? 0 : 160);
+  setTimeout(() => addFiles(files, "drop"), reduced() ? 0 : 160);
 });
 
 window.addEventListener("paste", e => {
@@ -1156,7 +1426,7 @@ window.addEventListener("paste", e => {
         )
       : f
   );
-  addFiles(named);
+  addFiles(named, "paste");
 });
 
 for (const input of [pickInput, addInput])
@@ -1192,15 +1462,15 @@ function toast(msg: string, bad = false) {
 
 function syncText() {
   document.title = "Press";
-  title.textContent = t("title");
+  setTitle(t("title"));
+  syncMotion();
   emptyText.textContent = t("dropOr");
   pickLabel.textContent = t("choose");
   localText.textContent = t("local");
   addLabel.setAttribute("aria-label", t("addFiles"));
-  addLabel.title = t("addFiles");
+
   setAllText.textContent = t("setAll");
   sendBtn.setAttribute("aria-label", t("convert"));
-  sendBtn.title = t("convert");
   syncLang();
   syncTheme();
   items.forEach(syncPill);
@@ -1211,6 +1481,7 @@ function syncText() {
 }
 
 onLang(() => {
+  log("pref.lang", { lang });
   menu?.close();
   closeDest();
   syncText();
@@ -1220,6 +1491,8 @@ onLang(() => {
 
 export function mount(root: HTMLElement) {
   root.append(header, h("main", { class: "main" }, title, comp, tray));
+  mountDock(file => addFiles([file], "history"));
   syncText();
   syncComposer();
+  fanIn();
 }

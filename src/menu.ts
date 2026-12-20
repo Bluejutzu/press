@@ -1,6 +1,6 @@
 import { CATS, can, note, type Cat, type Src, type Target } from "./formats";
 import { t, type Key } from "./i18n";
-import { ACCEL, DECEL, glyph, h, icon, reduced } from "./ui";
+import { ACCEL, DECEL, glyph, h, icon, reduced, zoomOf } from "./ui";
 
 export type MenuItem = { src: Src; target: Target; name: string };
 
@@ -32,18 +32,22 @@ export function openMenu(o: Opts) {
   const one = items.length === 1 ? items[0] : null;
   const host = o.host.getBoundingClientRect();
   const a = o.anchor.getBoundingClientRect();
+  const z = zoomOf(o.host);
+  const vw = window.innerWidth;
   const alignRight = !o.all && a.left - host.left > host.width / 2;
-  const want = alignRight ? a.right - host.left - MENU_W : a.left - host.left;
+  const want =
+    (alignRight ? a.right - host.left : a.left - host.left) / z -
+    (alignRight ? MENU_W : 0);
   const x = Math.max(
-    8 - host.left,
-    Math.min(want, window.innerWidth - 8 - MENU_W - host.left)
+    (8 - host.left) / z,
+    Math.min(want, (vw - 8 - host.left) / z - MENU_W)
   );
-  const y = a.bottom - host.top + 8;
-  const absLeft = host.left + x;
+  const y = (a.bottom - host.top) / z + 8;
+  const absLeft = host.left + x * z;
   const side: "right" | "left" | "drill" =
-    absLeft + MENU_W + SUB_W + 8 <= window.innerWidth
+    absLeft + (MENU_W + SUB_W + 8) * z <= vw
       ? "right"
-      : absLeft - SUB_W - 8 >= 0
+      : absLeft - (SUB_W + 8) * z >= 0
         ? "left"
         : "drill";
 

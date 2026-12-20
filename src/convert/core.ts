@@ -19,6 +19,7 @@ export type Ctx = {
   fmt: string;
   base: string;
   signal: AbortSignal;
+  trace?: string;
   progress(p: number): void;
   status(key: Key | null): void;
 };

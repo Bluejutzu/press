@@ -5,7 +5,7 @@
   --sans: "Geist Variable", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, monospace;
   --display: "Bricolage Grotesque Variable", var(--sans);
-  --clay: #b4532f;
+  --solid: #2b6cd4;
 
   --bg: #faf9f5;
   --sf: #ffffff;
@@ -18,10 +18,10 @@
   --tx2: #5e5d59;
   --tx3: #73726c;
   --hover: rgba(31, 30, 29, 0.05);
-  --ring: #b4532f;
-  --ac: #b4532f;
-  --scrim: rgba(250, 249, 245, 0.6);
-  --sel: rgba(180, 83, 47, 0.07);
+  --ring: #2b6cd4;
+  --ac: #2b6cd4;
+  --scrim: rgba(250, 249, 245, 0.75);
+  --sel: rgba(43, 108, 212, 0.07);
   --err: #b3261e;
   --shadow: 0.05;
   --menu-shadow: 0.12;
@@ -51,10 +51,11 @@
   --tx2: #c2c0b6;
   --tx3: #9c9a92;
   --hover: rgba(250, 249, 245, 0.07);
-  --ring: #e08a6b;
-  --ac: #e08a6b;
-  --scrim: rgba(26, 26, 25, 0.55);
-  --sel: rgba(224, 138, 107, 0.12);
+  --ring: #8ab4f8;
+  --ac: #8ab4f8;
+  --solid: #3b7be0;
+  --scrim: rgba(26, 26, 25, 0.72);
+  --sel: rgba(138, 180, 248, 0.12);
   --err: #f2b8b5;
   --shadow: 0.25;
   --menu-shadow: 0.45;
@@ -88,6 +89,19 @@ body {
   min-height: 100%;
 }
 
+/* bigger on roomy screens */
+@media (min-width: 1200px) {
+  html {
+    zoom: 1.2;
+  }
+}
+
+@media (min-width: 1600px) {
+  html {
+    zoom: 1.4;
+  }
+}
+
 body {
   background: var(--bg);
   color: var(--tx);
@@ -99,7 +113,6 @@ body {
 }
 
 button,
-label.link,
 label.icon-btn {
   font: inherit;
   color: inherit;
@@ -201,7 +214,7 @@ input.vh:focus-visible + label {
   display: flex;
   align-items: center;
   gap: 9px;
-  color: var(--clay);
+  color: var(--solid);
 }
 
 .brand span {
@@ -402,8 +415,9 @@ label.icon-btn.lg.bordered {
 }
 
 .link {
-  color: var(--ac);
+  color: var(--tx);
   font-weight: 500;
+  cursor: pointer;
   padding: 4px 8px;
   border-radius: 8px;
   margin: 0 -4px;
@@ -604,7 +618,7 @@ label.icon-btn.lg.bordered {
   border-radius: 10px;
   font-size: 13px;
   font-weight: 500;
-  background: var(--clay);
+  background: var(--solid);
   color: #fff;
   display: flex;
   align-items: center;
@@ -648,12 +662,12 @@ label.icon-btn.lg.bordered {
 }
 
 .send.on {
-  background: var(--clay);
+  background: var(--solid);
   color: #fff;
 }
 
 .send.on:hover:not(:disabled) {
-  box-shadow: 0 4px 14px rgba(180, 83, 47, 0.35);
+  box-shadow: 0 4px 14px rgba(43, 108, 212, 0.35);
 }
 
 /* ---------- menus ---------- */
@@ -948,8 +962,8 @@ label.icon-btn.lg.bordered {
 }
 
 .cb.on {
-  background: var(--clay);
-  border-color: var(--clay);
+  background: var(--solid);
+  border-color: var(--solid);
 }
 
 .cb path {
@@ -1012,8 +1026,8 @@ label.icon-btn.lg.bordered {
   z-index: 50;
   padding: 14px;
   background: var(--scrim);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(32px) saturate(1.2);
+  -webkit-backdrop-filter: blur(32px) saturate(1.2);
   pointer-events: none;
 }
 
@@ -1062,6 +1076,326 @@ label.icon-btn.lg.bordered {
 
 .toast.bad svg {
   color: var(--err);
+}
+
+/* ---------- remember toggle ---------- */
+
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px 0 9px;
+  border-radius: 10px;
+  flex: none;
+  color: var(--tx2);
+  transition:
+    background 0.2s var(--emph),
+    color 0.2s,
+    transform 0.2s var(--emph);
+}
+
+.remember:hover {
+  background: var(--hover);
+  color: var(--tx);
+}
+
+.remember[aria-checked="true"] {
+  color: var(--tx);
+  background: var(--hover);
+}
+
+.remember-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .remember-name {
+    display: none;
+  }
+}
+
+/* ---------- past conversions dock ---------- */
+
+@property --f {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 10px;
+}
+
+.dock {
+  --near: 0;
+  --dock-w: 600px;
+  --dock-h: 200px;
+  --dock-bg: var(--m1);
+  --f: 10px;
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 40;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transition: --f 0.25s var(--emph);
+}
+
+.dock.open {
+  --f: 22px;
+  transition: --f 0.45s cubic-bezier(0.34, 1.36, 0.5, 1);
+}
+
+.dock-hot {
+  position: absolute;
+  left: -150px;
+  bottom: 0;
+  width: 300px;
+  height: 18px;
+  pointer-events: auto;
+}
+
+.dock-shape {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: calc(96px + var(--near) * 24px);
+  height: calc(14px + var(--near) * 6px);
+  transform: translateX(-50%);
+  border-radius: 12px 12px 0 0;
+  background: var(--dock-bg);
+  pointer-events: auto;
+  cursor: pointer;
+  filter: drop-shadow(0 0 0.6px var(--bd2))
+    drop-shadow(0 -6px 18px rgba(0, 0, 0, var(--shadow)));
+  /* closing: quick and plain */
+  transition:
+    width 0.26s var(--emph),
+    height 0.24s var(--emph),
+    border-radius 0.24s var(--emph),
+    background 0.4s;
+}
+
+.dock.open .dock-shape {
+  width: var(--dock-w);
+  height: var(--dock-h);
+  border-radius: 24px 24px 0 0;
+  cursor: default;
+  /* opening: a little springy, like it's being pulled up out of the edge */
+  transition:
+    width 0.5s cubic-bezier(0.34, 1.3, 0.5, 1),
+    height 0.46s cubic-bezier(0.34, 1.36, 0.5, 1),
+    border-radius 0.35s var(--emph),
+    background 0.4s;
+}
+
+/* the inward curves where the shape meets the bottom edge, so it grows out of it */
+.fillet {
+  position: absolute;
+  bottom: 0;
+  width: var(--f);
+  height: var(--f);
+  pointer-events: none;
+}
+
+.fillet.l {
+  right: 100%;
+  background: radial-gradient(
+    circle at 0 0,
+    transparent calc(var(--f) - 0.5px),
+    var(--dock-bg) var(--f)
+  );
+}
+
+.fillet.r {
+  left: 100%;
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent calc(var(--f) - 0.5px),
+    var(--dock-bg) var(--f)
+  );
+}
+
+.dock-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.dock-peek {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transform: translateX(-50%);
+  color: var(--tx3);
+  font-size: 9px;
+  line-height: 1;
+  transition:
+    opacity 0.16s 0.1s,
+    transform 0.22s 0.08s;
+}
+
+.dock-peek i {
+  width: calc(14px + var(--near) * 6px);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--tx3);
+  opacity: 0.55;
+  transition: width 0.3s cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+.dock.open .dock-peek {
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  transition:
+    opacity 0.1s,
+    transform 0.16s;
+}
+
+.dock-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--dock-w);
+  max-height: var(--dock-h);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 10px 10px;
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+  transition:
+    opacity 0.12s,
+    transform 0.2s var(--accel);
+}
+
+.dock.open .dock-body {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition:
+    opacity 0.25s 0.1s,
+    transform 0.45s 0.06s var(--decel);
+}
+
+.dock-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 6px 6px 10px;
+  color: var(--tx3);
+  flex: none;
+}
+
+.dock-title {
+  font: 650 16px/1 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--tx);
+}
+
+.ghost.sure {
+  color: var(--err);
+}
+
+.dock-list {
+  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+}
+
+.dock-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 6px 8px 10px;
+  border-radius: 14px;
+  transition: background 0.2s;
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.dock-row:hover {
+  background: var(--hover);
+}
+
+.dock.open .dock-row {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.25s calc(0.12s + var(--i) * 0.035s),
+    transform 0.45s calc(0.1s + var(--i) * 0.035s)
+      cubic-bezier(0.34, 1.4, 0.5, 1),
+    background 0.2s;
+}
+
+.dock-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dock-status {
+  flex: none;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--err);
+  background: color-mix(in srgb, var(--err) 12%, transparent);
+  white-space: nowrap;
+}
+
+.dock-status.soft {
+  color: var(--tx3);
+  background: var(--hover);
+}
+
+.dock-row.bad .row-name {
+  color: var(--tx2);
+}
+
+.dock-actions {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+
+.dock-row .th.pic:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.dock-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 20px 30px;
+  color: var(--tx3);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------- plus spins ---------- */
+
+label.icon-btn.bordered svg {
+  transition: transform 0.5s var(--emph);
+}
+
+label.icon-btn.bordered:hover svg {
+  transform: rotate(90deg);
+}
+
+label.icon-btn.bordered:active svg {
+  transform: rotate(180deg);
 }
 
 /* ---------- motion ---------- */
@@ -1153,10 +1487,156 @@ label.icon-btn.lg.bordered {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  html:not([data-motion="full"]) *,
+  html:not([data-motion="full"]) *::before,
+  html:not([data-motion="full"]) *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+.tray {
+  position: relative;
+}
+
+/* ---------- intro motion ---------- */
+
+.title .word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.title .ch {
+  display: inline-block;
+  animation: chin 0.6s var(--decel) calc(var(--i) * 18ms) both;
+}
+
+@keyframes chin {
+  from {
+    opacity: 0;
+    transform: translateY(0.42em) rotate(4deg);
+    filter: blur(6px);
+  }
+}
+
+/* ---------- motion toggle ---------- */
+
+.motion-lines {
+  transform-origin: 8px 12px;
+  transition:
+    transform 0.4s var(--emph),
+    opacity 0.3s;
+}
+
+.motion-dot {
+  transition: transform 0.45s cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+.motion-btn.still .motion-lines {
+  transform: scaleX(0);
+  opacity: 0;
+}
+
+.motion-btn.still .motion-dot {
+  transform: translateX(-3px);
+}
+
+.motion-btn:not(.still):hover .motion-dot {
+  transform: translateX(2px);
+}
+
+.remember-brain {
+  display: grid;
+  color: var(--tx3);
+  transition:
+    color 0.25s,
+    transform 0.4s cubic-bezier(0.34, 1.5, 0.5, 1);
+}
+
+.remember:hover .remember-brain {
+  color: var(--tx2);
+}
+
+.remember[aria-checked="true"] .remember-brain {
+  color: var(--ac);
+  transform: scale(1.08);
+}
+
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ---------- tooltip ---------- */
+
+.tip {
+  position: fixed;
+  z-index: 100;
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--tx);
+  color: var(--bg);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- phones ---------- */
+
+@media (pointer: coarse) {
+  .dock-hot {
+    left: -90px;
+    width: 180px;
+    height: 34px;
+  }
+
+  .dock-shape {
+    width: 128px;
+    height: 24px;
+    border-radius: 14px 14px 0 0;
+  }
+
+  .dock-peek {
+    bottom: 8px;
+    font-size: 11px;
+  }
+
+  .dock-peek i {
+    width: 22px;
+  }
+}
+
+@media (max-width: 560px) {
+  .dock.open .dock-shape {
+    border-radius: 20px 20px 0 0;
+  }
+
+  .dock-body {
+    padding: 12px 6px 8px;
+  }
+
+  .dock-row {
+    gap: 10px;
+    padding: 8px 4px 8px 6px;
+  }
+
+  .dock-sub {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .dock-actions .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .remember {
+    padding: 0 9px;
   }
 }

@@ -18,6 +18,7 @@ export async function convert(
     progress(p: number): void;
     status(k: Key | null): void;
     signal: AbortSignal;
+    trace?: string;
   }
 ): Promise<Out> {
   const [cat, fmt] = split(target);

@@ -3,6 +3,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { mount } from "./app";
+import "./tip";
 import { probeAvif } from "./formats";
 
 void probeAvif();
