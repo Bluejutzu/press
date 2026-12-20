@@ -212,6 +212,19 @@ export function openMenu(o: Opts) {
     setOpen(null);
   };
 
+  const placeSub = (top: number) => {
+    if (!sub) return;
+    sub.style.top = `${top}px`;
+    sub.style.maxHeight = `${Math.max(0, (window.innerHeight - 16) / z)}px`;
+    sub.style.overflowY = "auto";
+
+    const wrapTop = wrap.getBoundingClientRect().top;
+    const screenTop = wrapTop + top * z;
+    const maxScreenTop = window.innerHeight - 8 - sub.offsetHeight * z;
+    const clampedTop = Math.max(8, Math.min(screenTop, maxScreenTop));
+    sub.style.top = `${(clampedTop - wrapTop) / z}px`;
+  };
+
   const openSub = (cat: Cat) => {
     if (open === cat) return;
     const row = rows.get(cat);
@@ -251,13 +264,13 @@ export function openMenu(o: Opts) {
       sub.style.left = side === "right" ? `${MENU_W - 6}px` : `${-SUB_W + 6}px`;
       sub.style.transformOrigin = side === "right" ? "0 26px" : "100% 26px";
       sub.style.setProperty("--sx", side === "right" ? "-8px" : "8px");
-      sub.style.top = `${top}px`;
       sub.replaceChildren(...subMenu(cat));
       wrap.append(sub);
+      placeSub(top);
       sub.style.animation = `subin .24s ${DECEL}`;
     } else {
-      sub.style.top = `${top}px`;
       sub.replaceChildren(...subMenu(cat));
+      placeSub(top);
       if (!reduced())
         sub.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 160 });
     }
