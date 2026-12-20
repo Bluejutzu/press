@@ -1,0 +1,1225 @@
+import { convert, isMedia, PressError, type Out } from "./convert";
+import {
+  can,
+  defaultTarget,
+  mimeCat,
+  split,
+  srcOf,
+  type Cat,
+  type Src,
+  type Target,
+} from "./formats";
+import { lang, onLang, setLang, t, type Key, type Lang } from "./i18n";
+import { openMenu } from "./menu";
+import { canAsk, save, storeDest, storedDest, type Dest } from "./save";
+import { thumbFor } from "./thumbs";
+import {
+  ACCEL,
+  ARROW,
+  ASK,
+  CHECK,
+  DECEL,
+  FOLDER,
+  flip,
+  fmtSize,
+  glyph,
+  h,
+  icon,
+  leave,
+  pulse,
+  rects,
+  reduced,
+  s,
+  setD,
+} from "./ui";
+
+type Item = {
+  id: number;
+  file: File;
+  src: Src;
+  target: Target;
+  thumb: string | null;
+  el: HTMLElement;
+  pill: HTMLButtonElement;
+  why: HTMLElement;
+  remove: HTMLButtonElement;
+};
+
+type Job = {
+  id: number;
+  file: File;
+  src: Src;
+  target: Target;
+  state: "wait" | "run" | "done" | "fail";
+  p: number;
+  status: Key | null;
+  out?: Out;
+  error?: string;
+  thumb: string | null;
+  outThumb: string | null;
+  ctrl?: AbortController;
+  el: HTMLElement;
+  ui: ReturnType<typeof rowParts>;
+};
+
+const items: Item[] = [];
+const jobs: Job[] = [];
+const sel = new Set<number>();
+let dest: Dest = storedDest();
+let nextId = 0;
+let menu: { close(): void; for: number | "all" } | null = null;
+
+// ---------- header ----------
+
+function flagDe() {
+  return s(
+    "svg",
+    { viewBox: "0 0 30 30", width: 22, height: 22, "aria-hidden": "true" },
+    s("rect", { width: 30, height: 10, fill: "#141413" }),
+    s("rect", { y: 10, width: 30, height: 10, fill: "#DD0000" }),
+    s("rect", { y: 20, width: 30, height: 10, fill: "#FFCE00" })
+  );
+}
+
+function flagEn() {
+  return s(
+    "svg",
+    { viewBox: "15 0 30 30", width: 22, height: 22, "aria-hidden": "true" },
+    s("rect", { width: 60, height: 30, fill: "#012169" }),
+    s("path", {
+      d: "M0,0 L60,30 M60,0 L0,30",
+      stroke: "#FFFFFF",
+      "stroke-width": 6,
+    }),
+    s("path", {
+      d: "M0,0 L30,15 M60,0 L30,15 M30,15 L0,30 M30,15 L60,30",
+      stroke: "#C8102E",
+      "stroke-width": 2,
+    }),
+    s("path", {
+      d: "M30,0 v30 M0,15 h60",
+      stroke: "#FFFFFF",
+      "stroke-width": 10,
+    }),
+    s("path", {
+      d: "M30,0 v30 M0,15 h60",
+      stroke: "#C8102E",
+      "stroke-width": 6,
+    })
+  );
+}
+
+const langBtns: Record<Lang, HTMLButtonElement> = {
+  de: h(
+    "button",
+    {
+      class: "flag press",
+      role: "radio",
+      "aria-label": "Deutsch",
+      lang: "de",
+      onclick: () => setLang("de"),
+    },
+    flagDe()
+  ),
+  en: h(
+    "button",
+    {
+      class: "flag press",
+      role: "radio",
+      "aria-label": "English",
+      lang: "en",
+      onclick: () => setLang("en"),
+    },
+    flagEn()
+  ),
+};
+const langGroup = h(
+  "div",
+  { class: "lang", role: "radiogroup" },
+  h("span", { class: "lang-thumb", "aria-hidden": "true" }),
+  langBtns.de,
+  langBtns.en
+);
+
+function syncLang() {
+  langGroup.dataset.lang = lang;
+  langGroup.setAttribute("aria-label", t("language"));
+  for (const l of ["de", "en"] as Lang[])
+    langBtns[l].setAttribute("aria-checked", String(l === lang));
+}
+
+const sunCore = s("circle", {
+  cx: 12,
+  cy: 12,
+  r: 4.5,
+  fill: "currentColor",
+  mask: "url(#moon-cut)",
+});
+const moonCut = s("circle", { cx: 30, cy: -4, r: 7, fill: "black" });
+const rays = s(
+  "g",
+  {
+    class: "rays",
+    stroke: "currentColor",
+    "stroke-width": 2,
+    "stroke-linecap": "round",
+  },
+  s("path", {
+    d: "M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4",
+  })
+);
+const themeBtn = h(
+  "button",
+  { class: "icon-btn lg hv press", onclick: () => setTheme(!isDark()) },
+  s(
+    "svg",
+    { width: 20, height: 20, viewBox: "0 0 24 24", "aria-hidden": "true" },
+    s(
+      "mask",
+      { id: "moon-cut" },
+      s("rect", { width: 24, height: 24, fill: "white" }),
+      moonCut
+    ),
+    sunCore,
+    rays
+  )
+);
+
+const isDark = () => document.documentElement.dataset.theme === "dark";
+
+function syncTheme() {
+  const dark = isDark();
+  const set = (el: Element, k: string, v: number) => {
+    el.setAttribute(k, String(v));
+    (el as SVGElement).style.setProperty(k, `${v}px`);
+  };
+  set(sunCore, "r", dark ? 8.5 : 4.5);
+  set(moonCut, "cx", dark ? 17 : 30);
+  set(moonCut, "cy", dark ? 7.5 : -4);
+  rays.style.transform = dark ? "rotate(90deg) scale(.4)" : "none";
+  rays.style.opacity = dark ? "0" : "1";
+  themeBtn.setAttribute("aria-label", t(dark ? "toLight" : "toDark"));
+}
+
+function setTheme(dark: boolean) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  try {
+    localStorage.setItem("press.theme", dark ? "dark" : "light");
+  } catch {}
+  syncTheme();
+}
+
+const header = h(
+  "header",
+  { class: "top" },
+  h(
+    "div",
+    { class: "brand" },
+    s(
+      "svg",
+      {
+        width: 22,
+        height: 22,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": 2,
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "aria-hidden": "true",
+      },
+      s("path", { d: "M5 9h13l-3.5-3.5M19 15H6l3.5 3.5" })
+    ),
+    h("span", {}, "Press")
+  ),
+  h("div", { class: "top-end" }, langGroup, themeBtn)
+);
+
+// ---------- composer ----------
+
+const title = h("h1", { class: "title" });
+const pickInput = h("input", {
+  id: "pick",
+  class: "vh",
+  type: "file",
+  multiple: true,
+}) as HTMLInputElement;
+const pickLabel = h("label", { for: "pick", class: "link hv" });
+const emptyText = h("span");
+const localText = h("span");
+const fanTf = [
+  "rotate(-14deg) translateY(2px)",
+  "translateY(-8px)",
+  "rotate(14deg) translateY(2px)",
+];
+const restFan = h(
+  "div",
+  { class: "fan rest", "aria-hidden": "true" },
+  ...(["doc", "image", "audio"] as Cat[]).map((c, i) => {
+    const g = glyph(c, {
+      size: 32,
+      viewBox: "-1 -1 26 26",
+      width: 1.4,
+      fill: 0,
+    });
+    g.el.style.transform = fanTf[i];
+    return g.el;
+  })
+);
+const empty = h(
+  "div",
+  { class: "empty" },
+  restFan,
+  h("div", { class: "empty-line" }, emptyText, pickInput, pickLabel),
+  h("div", { class: "empty-local" }, icon("lock", 13, 2), localText)
+);
+const grid = h("div", { class: "grid" });
+
+const addInput = h("input", {
+  id: "pick2",
+  class: "vh",
+  type: "file",
+  multiple: true,
+}) as HTMLInputElement;
+const addLabel = h(
+  "label",
+  { for: "pick2", class: "icon-btn lg bordered hv press" },
+  icon("plus", 18, 2)
+);
+const setAllText = h("span");
+const setAllChev = h("span", { class: "chev" }, icon("down", 14, 2.2));
+const setAll = h(
+  "button",
+  {
+    class: "ghost hv press",
+    "aria-haspopup": "menu",
+    "aria-expanded": "false",
+    hidden: true,
+  },
+  setAllText,
+  setAllChev
+);
+const hint = h("span", { class: "hint" });
+const sendPath = s("path", { class: "morph" });
+setD(sendPath, ARROW);
+const sendBtn = h(
+  "button",
+  { class: "send press", disabled: true },
+  s(
+    "svg",
+    {
+      width: 20,
+      height: 20,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 2.2,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+    sendPath
+  )
+);
+const toolbar = h(
+  "div",
+  { class: "toolbar" },
+  addInput,
+  addLabel,
+  setAll,
+  hint,
+  sendBtn
+);
+const inner = h("div", { class: "box-inner" }, empty, toolbar);
+const box = h("div", { class: "box" }, inner);
+const comp = h("div", { class: "comp" }, box);
+
+new ResizeObserver(() => {
+  box.style.height = `${inner.offsetHeight}px`;
+}).observe(inner);
+
+let hintNow = "";
+let sentUntil = 0;
+
+const ready = (it: Item) => can(it.src, ...split(it.target)) === true;
+
+function syncHint() {
+  let text = "";
+  const list = items.filter(ready);
+  if (!items.length) text = Date.now() < sentUntil ? t("hintSent") : "";
+  else if (!list.length) text = "";
+  else if (list.length === 1) text = t("hintOne");
+  else {
+    const kinds = new Set(list.map(i => split(i.target)[1]));
+    text =
+      kinds.size === 1
+        ? t("hintAllTo", { n: list.length, fmt: [...kinds][0] })
+        : t("hintMixed", { n: list.length, k: kinds.size });
+  }
+  if (text !== hintNow) {
+    hint.textContent = text;
+    if (text) pulse(hint);
+    hintNow = text;
+  }
+}
+
+function syncComposer() {
+  const has = items.length > 0;
+  if (has && !grid.isConnected) {
+    empty.remove();
+    inner.prepend(grid);
+  } else if (!has && grid.isConnected) {
+    grid.remove();
+    inner.prepend(empty);
+    if (!reduced())
+      empty.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350 });
+  }
+  const multi = items.length > 1;
+  if (multi && setAll.hidden) {
+    setAll.hidden = false;
+    if (!reduced())
+      setAll.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+  } else if (!multi) setAll.hidden = true;
+  const go = items.some(ready);
+  sendBtn.disabled = !go;
+  sendBtn.classList.toggle("on", go || sendPath.dataset.sent === "1");
+  syncHint();
+}
+
+function setThumb(th: HTMLElement, url: string | null) {
+  if (!url) return;
+  const img = h("img", { src: url, alt: "" });
+  th.querySelector("img")?.remove();
+  th.querySelector("svg")?.remove();
+  th.prepend(img);
+  th.classList.add("pic");
+  if (!reduced())
+    img.animate(
+      [
+        { opacity: 0, transform: "scale(.9)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 300, easing: DECEL }
+    );
+}
+
+function syncPill(it: Item) {
+  const [cat, fmt] = split(it.target);
+  const r = can(it.src, cat, fmt);
+  it.pill.hidden = r !== true;
+  it.why.hidden = r === true;
+  it.why.textContent = r === true ? "" : r;
+  const label = it.pill.firstElementChild as HTMLElement;
+  if (label.textContent !== fmt) {
+    label.textContent = fmt;
+    if (label.textContent) pulse(it.pill);
+  }
+  it.pill.className = `pill hv press mono c-${cat}`;
+  it.pill.setAttribute(
+    "aria-label",
+    t("pickLabel", { name: it.file.name, fmt })
+  );
+  it.remove.setAttribute("aria-label", t("remove", { name: it.file.name }));
+}
+
+function addFiles(files: File[]) {
+  if (!files.length) return;
+  syncComposer();
+  const start = items.length;
+  for (const file of files) {
+    const id = ++nextId;
+    const src = srcOf(file.name);
+    const g = glyph(src.cat, { size: 44, viewBox: "-4 -4 32 32", width: 1.6 });
+    const th = h("div", { class: `th c-${src.cat}` }, g.el);
+    const remove = h(
+      "button",
+      { class: "icon-btn hv press", onclick: () => removeItem(id) },
+      icon("x", 14)
+    ) as HTMLButtonElement;
+    const why = h("span", { class: "chip-why" });
+    const pill = h(
+      "button",
+      { class: "pill", "aria-haspopup": "menu", "aria-expanded": "false" },
+      h("span"),
+      h("span", { class: "chev" }, icon("down", 12, 2.4))
+    ) as HTMLButtonElement;
+    pill.addEventListener("click", () => toggleMenu(id, pill));
+    const el = h(
+      "div",
+      { class: "chip", "data-fid": id },
+      h(
+        "div",
+        { class: "chip-top" },
+        th,
+        h(
+          "div",
+          { class: "chip-text" },
+          h("div", { class: "chip-name", title: file.name }, file.name),
+          h("div", { class: "chip-size mono" }, fmtSize(file.size))
+        ),
+        remove
+      ),
+      h(
+        "div",
+        { class: "chip-bottom" },
+        h("span", { class: "chip-ext mono" }, src.fmt),
+        h("span", { class: "chip-arrow" }, icon("arrow", 13, 2)),
+        pill,
+        why
+      )
+    );
+    const it: Item = {
+      id,
+      file,
+      src,
+      target: defaultTarget(src),
+      thumb: null,
+      el,
+      pill,
+      why,
+      remove,
+    };
+    items.push(it);
+    syncPill(it);
+    if (!reduced())
+      el.style.animation = `chipin .5s ${DECEL} ${(items.length - 1 - start) * 60}ms both`;
+    grid.append(el);
+    thumbFor(file, src).then(url => {
+      it.thumb = url;
+      if (el.isConnected) setThumb(th, url);
+    });
+  }
+  syncComposer();
+}
+
+async function removeItem(id: number) {
+  const it = items.find(i => i.id === id);
+  if (!it) return;
+  if (menu?.for === id || menu?.for === "all") menu.close();
+  items.splice(items.indexOf(it), 1);
+  await leave(it.el, "chipout", 180);
+  const prev = rects(grid, "data-fid");
+  if (it.thumb) URL.revokeObjectURL(it.thumb);
+  syncComposer();
+  flip(grid, "data-fid", prev);
+}
+
+function toggleMenu(forId: number | "all", anchor: HTMLButtonElement) {
+  if (menu) {
+    const same = menu.for === forId;
+    menu.close();
+    if (same) return;
+  }
+  const list = forId === "all" ? items : items.filter(i => i.id === forId);
+  if (!list.length) return;
+  anchor.setAttribute("aria-expanded", "true");
+  anchor.classList.add("open");
+  const m = openMenu({
+    anchor,
+    host: comp,
+    all: forId === "all",
+    items: list.map(i => ({ src: i.src, target: i.target, name: i.file.name })),
+    onPick: target => {
+      const [c, f] = split(target);
+      for (const i of list) if (can(i.src, c, f) === true) i.target = target;
+      list.forEach(syncPill);
+      syncHint();
+    },
+    onClose: () => {
+      anchor.setAttribute("aria-expanded", "false");
+      anchor.classList.remove("open");
+      if (menu === handle) menu = null;
+    },
+  });
+  const handle = { close: m.close, for: forId };
+  menu = handle;
+}
+
+setAll.addEventListener("click", () =>
+  toggleMenu("all", setAll as HTMLButtonElement)
+);
+
+function send() {
+  const go = items.filter(ready);
+  if (!go.length) return;
+  menu?.close();
+  const from = rects(grid, "data-fid");
+  const prevRows = rects(rowsEl, "data-jid");
+  for (const it of go) items.splice(items.indexOf(it), 1);
+  const fresh = go.map(makeJob);
+  jobs.unshift(...fresh);
+  const first = rowsEl.firstElementChild;
+  for (const j of fresh) rowsEl.insertBefore(j.el, first);
+  for (const it of go) it.el.remove();
+  sentUntil = Date.now() + 2500;
+  setTimeout(syncHint, 2600);
+  sendPath.dataset.sent = "1";
+  setD(sendPath, CHECK);
+  setTimeout(() => {
+    sendPath.dataset.sent = "";
+    setD(sendPath, ARROW);
+    syncComposer();
+  }, 700);
+  syncComposer();
+  syncTray();
+  flip(grid, "data-fid", from);
+  flip(rowsEl, "data-jid", prevRows, from);
+  pump();
+}
+
+sendBtn.addEventListener("click", send);
+
+// ---------- converted list ----------
+
+const trayTitle = h("span", { class: "tray-title" });
+const trayCount = h("span", { class: "mono muted" });
+const destPath = s("path", { class: "morph" });
+const destLead = h("span", { class: "muted" });
+const destLabel = h("span");
+const destBtn = h(
+  "button",
+  {
+    class: "ghost sm hv press",
+    "aria-haspopup": "menu",
+    "aria-expanded": "false",
+  },
+  s(
+    "svg",
+    {
+      width: 15,
+      height: 15,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.8,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+    destPath
+  ),
+  destLead,
+  destLabel,
+  h("span", { class: "chev" }, icon("down", 12, 2.4))
+);
+const destWrap = h("div", { class: "dest" }, destBtn);
+const saveAllBtn = h("button", { class: "ghost sm accent hv press" });
+const headNormal = h(
+  "div",
+  { class: "head-state" },
+  trayTitle,
+  trayCount,
+  h("span", { class: "grow" }),
+  destWrap,
+  saveAllBtn
+);
+
+const clearSel = h("button", { class: "icon-btn hv press" }, icon("x", 14));
+const selLabel = h("span", { class: "sel-label" });
+const removeSel = h("button", { class: "ghost sm hv press" });
+const saveSelText = h("span");
+const saveSel = h(
+  "button",
+  { class: "solid sm press" },
+  icon("save", 14),
+  saveSelText
+);
+const headSel = h(
+  "div",
+  { class: "head-state", hidden: true },
+  clearSel,
+  selLabel,
+  h("span", { class: "grow" }),
+  removeSel,
+  saveSel
+);
+
+const rowsEl = h("div", { class: "rows" });
+const tray = h(
+  "section",
+  { class: "tray", hidden: true },
+  h("div", { class: "tray-head" }, headNormal, headSel),
+  rowsEl
+);
+
+function rowParts(j: { id: number; file: File; src: Src }) {
+  const cbPath = s("path", {
+    d: "M5 12.5l4.5 4.5L19 7",
+    "stroke-dasharray": 22,
+    "stroke-dashoffset": 22,
+  });
+  const cb = h(
+    "button",
+    { class: "cb", role: "checkbox", "aria-checked": "false" },
+    s(
+      "svg",
+      {
+        width: 14,
+        height: 14,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "#FFFFFF",
+        "stroke-width": 3,
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "aria-hidden": "true",
+      },
+      cbPath
+    )
+  );
+  const g = glyph(j.src.cat, { size: 40, viewBox: "-4 -4 32 32", width: 1.6 });
+  const badge = h("span", { class: "badge mono", hidden: true });
+  const th = h("div", { class: `th sm c-${j.src.cat}` }, g.el, badge);
+  const name = h("span", { class: "row-name" });
+  const meta = h("span", { class: "row-meta mono" });
+  const pct = h("span", { class: "pct mono" });
+  const saveBtn = h(
+    "button",
+    { class: "icon-btn md accent hv press", hidden: true },
+    icon("save", 16)
+  );
+  const retryBtn = h(
+    "button",
+    { class: "icon-btn md hv press", hidden: true },
+    icon("retry", 16, 2)
+  );
+  const line = h("div", { class: "line", "aria-hidden": "true" });
+  return { cb, cbPath, g, th, badge, name, meta, pct, saveBtn, retryBtn, line };
+}
+
+function makeJob(it: Item): Job {
+  const ui = rowParts(it);
+  const el = h(
+    "div",
+    { class: "row", "data-jid": it.id },
+    ui.cb,
+    ui.th,
+    h("div", { class: "row-text" }, ui.name, ui.meta),
+    ui.pct,
+    ui.saveBtn,
+    ui.retryBtn,
+    ui.line
+  );
+  const j: Job = {
+    id: it.id,
+    file: it.file,
+    src: it.src,
+    target: it.target,
+    state: "wait",
+    p: 0,
+    status: null,
+    thumb: it.thumb,
+    outThumb: null,
+    el,
+    ui,
+  };
+  if (it.thumb) setThumb(ui.th, it.thumb);
+  ui.cb.addEventListener("click", () => {
+    if (sel.has(j.id)) sel.delete(j.id);
+    else sel.add(j.id);
+    syncRow(j);
+    syncHead();
+  });
+  ui.saveBtn.addEventListener("click", () => saveJobs([j]));
+  ui.retryBtn.addEventListener("click", () => {
+    j.state = "wait";
+    j.p = 0;
+    j.error = undefined;
+    syncRow(j);
+    pump();
+  });
+  syncRow(j);
+  return j;
+}
+
+function outMeta(j: Job) {
+  const o = j.out!;
+  const [, fmt] = split(j.target);
+  const parts = [
+    o.count
+      ? `ZIP · ${t(o.countKind === "sheets" ? "sheets" : "pages", { n: o.count })}`
+      : fmt,
+    fmtSize(o.blob.size),
+  ];
+  return parts.join(" · ");
+}
+
+function syncRow(j: Job) {
+  const { ui } = j;
+  const [cat, fmt] = split(j.target);
+  const done = j.state === "done";
+  const on = sel.has(j.id);
+  ui.name.textContent = done ? j.out!.name : j.file.name;
+  ui.name.title = ui.name.textContent;
+  let meta = `${j.src.fmt} → ${fmt} · ${fmtSize(j.file.size)}`;
+  if (j.state === "wait") meta += ` · ${t("waiting")}`;
+  if (j.state === "run" && j.status) meta = t(j.status);
+  if (done) meta = outMeta(j);
+  if (j.state === "fail") meta = j.error || t("failed");
+  ui.meta.textContent = meta;
+  ui.meta.classList.toggle("err", j.state === "fail");
+  ui.pct.hidden = j.state !== "run";
+  ui.pct.textContent = `${Math.round(j.p * 100)}%`;
+  ui.saveBtn.hidden = !done;
+  ui.retryBtn.hidden = j.state !== "fail";
+  ui.saveBtn.setAttribute(
+    "aria-label",
+    t("save", { name: ui.name.textContent })
+  );
+  ui.retryBtn.setAttribute("aria-label", t("retry"));
+  ui.cb.setAttribute("aria-checked", String(on));
+  ui.cb.setAttribute("aria-label", t("select", { name: ui.name.textContent }));
+  ui.cb.classList.toggle("on", on);
+  ui.cbPath.style.strokeDashoffset = on ? "0" : "22";
+  j.el.classList.toggle("selected", on);
+  ui.line.style.transform = `scaleX(${j.state === "run" ? j.p.toFixed(3) : done ? 1 : 0})`;
+  ui.line.classList.toggle("on", j.state === "run");
+  const showCat = done ? cat : j.src.cat;
+  ui.th.className = `th sm c-${showCat}${ui.th.classList.contains("pic") ? " pic" : ""}`;
+  ui.g.set(showCat);
+  const hasPic = ui.th.classList.contains("pic");
+  ui.badge.hidden = !hasPic;
+  ui.badge.textContent = done ? (j.out!.count ? "ZIP" : fmt) : j.src.fmt;
+}
+
+let traySeen = false;
+
+function syncTray() {
+  const has = jobs.length > 0;
+  if (has && tray.hidden) {
+    tray.hidden = false;
+    if (!reduced())
+      tray.animate(
+        [
+          { opacity: 0, transform: "translateY(8px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 400, easing: DECEL }
+      );
+    traySeen = true;
+  } else if (!has && !tray.hidden && traySeen) {
+    traySeen = false;
+    if (reduced()) tray.hidden = true;
+    else
+      tray.animate(
+        [{ opacity: 1 }, { opacity: 0, transform: "translateY(8px)" }],
+        { duration: 200, easing: ACCEL }
+      ).onfinish = () => {
+        if (!jobs.length) tray.hidden = true;
+      };
+  }
+  syncHead();
+}
+
+let selShown = false;
+
+function swapHead(showSel: boolean) {
+  if (showSel === selShown) return;
+  selShown = showSel;
+  const [show, hide] = showSel ? [headSel, headNormal] : [headNormal, headSel];
+  hide.hidden = true;
+  show.hidden = false;
+  if (!reduced())
+    show.animate(
+      [
+        { opacity: 0, transform: "translateY(8px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 300, easing: DECEL }
+    );
+}
+
+function syncHead() {
+  for (const id of sel) if (!jobs.some(j => j.id === id)) sel.delete(id);
+  const done = jobs.filter(j => j.state === "done");
+  const selJobs = jobs.filter(j => sel.has(j.id));
+  const selDone = selJobs.filter(j => j.state === "done");
+  trayTitle.textContent = t("converted");
+  trayCount.textContent = String(jobs.length);
+  saveAllBtn.textContent = t("saveAll");
+  saveAllBtn.disabled = !done.length;
+  const ask = dest === "ask";
+  destLead.textContent = t("saveTo");
+  destLabel.textContent = t(ask ? "ask" : "downloads");
+  setD(destPath, ask ? ASK : FOLDER);
+  const label = t("selected", { n: selJobs.length });
+  if (selJobs.length && selLabel.textContent !== label) {
+    selLabel.textContent = label;
+    pulse(selLabel);
+  }
+  removeSel.textContent = t("removeSel");
+  clearSel.setAttribute("aria-label", t("clearSel"));
+  saveSelText.textContent =
+    selDone.length === selJobs.length
+      ? t("saveN", { n: selDone.length })
+      : t("saveNReady", { n: selDone.length });
+  saveSel.disabled = !selDone.length;
+  swapHead(selJobs.length > 0);
+}
+
+async function saveJobs(list: Job[]) {
+  const outs = list.filter(j => j.state === "done").map(j => j.out!);
+  if (!outs.length) return;
+  try {
+    const ok = await save(outs, dest);
+    if (!ok) return;
+    const what =
+      outs.length === 1 ? outs[0].name : t("nFiles", { n: outs.length });
+    toast(t(dest === "ask" && canAsk ? "savedTo" : "downloaded", { what }));
+  } catch (e) {
+    console.error(e);
+    toast(t("failed"), true);
+  }
+}
+
+async function removeJobs(ids: number[]) {
+  const gone = jobs.filter(j => ids.includes(j.id));
+  for (const j of gone) {
+    j.ctrl?.abort();
+    sel.delete(j.id);
+    jobs.splice(jobs.indexOf(j), 1);
+  }
+  syncHead();
+  await Promise.all(gone.map(j => leave(j.el, "rowout", 200)));
+  for (const j of gone) {
+    if (j.thumb) URL.revokeObjectURL(j.thumb);
+    if (j.outThumb) URL.revokeObjectURL(j.outThumb);
+  }
+  const prev = rects(rowsEl, "data-jid");
+  syncTray();
+  flip(rowsEl, "data-jid", prev);
+  pump();
+}
+
+saveAllBtn.addEventListener("click", () => saveJobs(jobs));
+clearSel.addEventListener("click", () => {
+  sel.clear();
+  jobs.forEach(syncRow);
+  syncHead();
+});
+removeSel.addEventListener("click", () => removeJobs([...sel]));
+saveSel.addEventListener("click", async () => {
+  const list = jobs.filter(j => sel.has(j.id));
+  await saveJobs(list);
+  sel.clear();
+  jobs.forEach(syncRow);
+  syncHead();
+});
+
+// save-to dropdown
+let destMenu: HTMLElement | null = null;
+
+function closeDest() {
+  const m = destMenu;
+  if (!m) return;
+  destMenu = null;
+  destBtn.setAttribute("aria-expanded", "false");
+  destBtn.classList.remove("open");
+  document.removeEventListener("pointerdown", destOutside, true);
+  void leave(m, "popout", 130);
+}
+
+function destOutside(e: PointerEvent) {
+  if (!destWrap.contains(e.target as Node)) closeDest();
+}
+
+destBtn.addEventListener("click", () => {
+  if (destMenu) return closeDest();
+  const option = (id: Dest, name: Key, desc: Key, disabled = false) =>
+    h(
+      "button",
+      {
+        class: "opt hv",
+        role: "menuitemradio",
+        "aria-checked": String(dest === id),
+        disabled,
+        onclick: () => {
+          dest = id;
+          storeDest(id);
+          syncHead();
+          closeDest();
+        },
+      },
+      h(
+        "span",
+        { class: "opt-text" },
+        h("span", { class: "opt-name" }, t(name)),
+        h("span", { class: "opt-desc" }, t(desc))
+      ),
+      dest === id
+        ? h("span", { class: "fmt-check" }, icon("check", 15, 2.4))
+        : null
+    );
+  destMenu = h(
+    "div",
+    { class: "menu dest-menu", role: "menu" },
+    option("downloads", "downloads", "downloadsDesc"),
+    option("ask", "ask", canAsk ? "askDesc" : "askNo", !canAsk)
+  );
+  destMenu.style.animation = `pop .28s ${DECEL}`;
+  destWrap.append(destMenu);
+  destBtn.setAttribute("aria-expanded", "true");
+  destBtn.classList.add("open");
+  document.addEventListener("pointerdown", destOutside, true);
+});
+
+destWrap.addEventListener("keydown", e => {
+  if (e.key === "Escape" && destMenu) {
+    closeDest();
+    destBtn.focus();
+  }
+});
+
+// ---------- queue ----------
+
+const MAX = 2;
+
+function pump() {
+  const running = jobs.filter(j => j.state === "run");
+  // jobs are newest first, so walk from the end to start the oldest
+  for (let i = jobs.length - 1; i >= 0 && running.length < MAX; i--) {
+    const j = jobs[i];
+    if (j.state !== "wait") continue;
+    if (isMedia(j.src, j.target) && running.some(r => isMedia(r.src, r.target)))
+      continue;
+    running.push(j);
+    void run(j);
+  }
+}
+
+async function outThumb(j: Job) {
+  const o = j.out!;
+  if (o.count) return;
+  const [cat, fmt] = split(j.target);
+  const src: Src | null =
+    cat === "image"
+      ? { cat, fmt }
+      : cat === "video"
+        ? { cat, fmt }
+        : fmt === "PDF"
+          ? { cat: "doc", fmt }
+          : null;
+  if (!src) return;
+  const url = await thumbFor(o.blob, src);
+  if (!url) return;
+  if (!jobs.includes(j)) return URL.revokeObjectURL(url);
+  j.outThumb = url;
+  setThumb(j.ui.th, url);
+  syncRow(j);
+}
+
+async function run(j: Job) {
+  j.state = "run";
+  j.p = 0;
+  j.ctrl = new AbortController();
+  syncRow(j);
+  try {
+    j.out = await convert(j.file, j.src, j.target, {
+      signal: j.ctrl.signal,
+      progress: p => {
+        j.p = Math.max(j.p, Math.min(1, p));
+        j.ui.pct.textContent = `${Math.round(j.p * 100)}%`;
+        j.ui.line.style.transform = `scaleX(${j.p.toFixed(3)})`;
+      },
+      status: k => {
+        j.status = k;
+        syncRow(j);
+      },
+    });
+    if (!jobs.includes(j)) return;
+    j.state = "done";
+    j.p = 1;
+    j.status = null;
+    syncRow(j);
+    if (!reduced())
+      j.ui.saveBtn.animate(
+        [
+          { opacity: 0, transform: "scale(.9)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 350, easing: DECEL }
+      );
+    void outThumb(j);
+  } catch (e) {
+    if (!jobs.includes(j) || (e as DOMException).name === "AbortError") return;
+    console.error(e);
+    j.state = "fail";
+    j.status = null;
+    j.error = e instanceof PressError ? t(e.key) : t("failed");
+    syncRow(j);
+  } finally {
+    syncHead();
+    pump();
+  }
+}
+
+// ---------- drop overlay ----------
+
+let depth = 0;
+let overlay: HTMLElement | null = null;
+
+const hasFiles = (e: DragEvent) =>
+  !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+
+function showOverlay(e: DragEvent) {
+  const list = [...(e.dataTransfer?.items || [])];
+  const cats = [...new Set(list.map(i => mimeCat(i.type)))].slice(0, 3);
+  while (cats.length < 3)
+    cats.push(
+      (["image", "doc", "video", "audio"] as Cat[]).find(
+        c => !cats.includes(c)
+      )!
+    );
+  const fan = h(
+    "div",
+    { class: "fan", "aria-hidden": "true" },
+    ...cats.map((c, i) => {
+      const g = glyph(c, {
+        size: 56,
+        viewBox: "-1 -1 26 26",
+        width: 1.3,
+        fill: 0.12,
+      });
+      g.el.classList.add(`c-${c}`);
+      g.el.style.transform = fanTf[i];
+      if (!reduced())
+        g.el.style.animation = `fan .45s ${DECEL} ${i * 50}ms both`;
+      return g.el;
+    })
+  );
+  overlay = h(
+    "div",
+    { class: "drop" },
+    h(
+      "div",
+      { class: "drop-inner" },
+      fan,
+      h(
+        "div",
+        { class: "drop-text" },
+        list.length > 1 ? t("dropN", { n: list.length }) : t("dropOne")
+      )
+    )
+  );
+  if (!reduced()) overlay.style.animation = "fade .15s";
+  document.body.append(overlay);
+  box.classList.add("dragging");
+}
+
+function hideOverlay(dropped: boolean) {
+  depth = 0;
+  box.classList.remove("dragging");
+  const o = overlay;
+  overlay = null;
+  if (!o) return;
+  if (reduced()) return o.remove();
+  if (dropped)
+    o.querySelectorAll<SVGElement>(".fan svg").forEach((g, i) => {
+      g.style.animation = `drop .3s ${ACCEL} ${i * 30}ms forwards`;
+    });
+  o.style.animation = `fadeout .2s ${ACCEL} ${dropped ? ".1s" : "0s"} forwards`;
+  setTimeout(() => o.remove(), dropped ? 320 : 200);
+}
+
+window.addEventListener("dragenter", e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  depth++;
+  if (!overlay) showOverlay(e);
+});
+window.addEventListener("dragover", e => {
+  if (hasFiles(e)) e.preventDefault();
+});
+window.addEventListener("dragleave", () => {
+  depth = Math.max(0, depth - 1);
+  if (!depth) hideOverlay(false);
+});
+window.addEventListener("drop", e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  hideOverlay(true);
+  const files = [...(e.dataTransfer?.files || [])];
+  setTimeout(() => addFiles(files), reduced() ? 0 : 160);
+});
+
+window.addEventListener("paste", e => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return;
+  e.preventDefault();
+  // pasted screenshots all arrive as "image.png", so give them a time stamp
+  const named = files.map(f =>
+    f.name === "image.png"
+      ? new File(
+          [f],
+          `paste-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`,
+          { type: f.type }
+        )
+      : f
+  );
+  addFiles(named);
+});
+
+for (const input of [pickInput, addInput])
+  input.addEventListener("change", () => {
+    addFiles([...(input.files || [])]);
+    input.value = "";
+  });
+
+// ---------- toast ----------
+
+let toastEl: HTMLElement | null = null;
+let toastT = 0;
+
+function toast(msg: string, bad = false) {
+  clearTimeout(toastT);
+  toastEl?.remove();
+  const el = h(
+    "div",
+    { class: `toast${bad ? " bad" : ""}`, role: "status" },
+    icon(bad ? "x" : "check", 16, 2.4),
+    msg
+  );
+  if (!reduced()) el.style.animation = `rise .4s ${DECEL}`;
+  document.body.append(el);
+  toastEl = el;
+  toastT = window.setTimeout(() => {
+    if (toastEl === el) toastEl = null;
+    void leave(el, "sink", 200);
+  }, 2800);
+}
+
+// ---------- text ----------
+
+function syncText() {
+  document.title = "Press";
+  title.textContent = t("title");
+  emptyText.textContent = t("dropOr");
+  pickLabel.textContent = t("choose");
+  localText.textContent = t("local");
+  addLabel.setAttribute("aria-label", t("addFiles"));
+  addLabel.title = t("addFiles");
+  setAllText.textContent = t("setAll");
+  sendBtn.setAttribute("aria-label", t("convert"));
+  sendBtn.title = t("convert");
+  syncLang();
+  syncTheme();
+  items.forEach(syncPill);
+  hintNow = "";
+  syncHint();
+  jobs.forEach(syncRow);
+  syncHead();
+}
+
+onLang(() => {
+  menu?.close();
+  closeDest();
+  syncText();
+  for (const el of [title, empty, toolbar, tray.querySelector(".tray-head")])
+    pulse(el);
+});
+
+export function mount(root: HTMLElement) {
+  root.append(header, h("main", { class: "main" }, title, comp, tray));
+  syncText();
+  syncComposer();
+}
