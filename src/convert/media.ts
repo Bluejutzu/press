@@ -119,7 +119,10 @@ export async function mediaTo(ctx: Ctx): Promise<Out> {
   const { ext, tries } = plan(ctx);
   const outPath = `/out${id}.${ext}`;
   const logs: string[] = [];
+  // the container ffmpeg detected, e.g. "mov,mp4,m4a" or "png_pipe"
+  let input = "";
   const onLog = ({ message }: { message: string }) => {
+    input ||= /Input #0, ([^,]+(?:,[^,\s]+)*), from/.exec(message)?.[1] || "";
     logs.push(message);
     if (logs.length > 40) logs.shift();
   };
@@ -167,6 +170,7 @@ export async function mediaTo(ctx: Ctx): Promise<Out> {
         "ffmpeg.fail",
         {
           trace: ctx.trace,
+          input,
           tail: logs.slice(-12).map(l => scrub(l, [ctx.file.name])),
         },
         "warn"
@@ -176,7 +180,18 @@ export async function mediaTo(ctx: Ctx): Promise<Out> {
         logs.some(l =>
           /does not contain any stream|matches no streams/i.test(l)
         );
-      throw new PressError(silent ? "errNoAudio" : "errMedia");
+      // a picture renamed to .mp4 opens as an image, so "no sound" would be misleading
+      const fake =
+        ctx.src.cat !== "image" && /(^|,)(image2|\w+_pipe)(,|$)/.test(input);
+      throw new PressError(
+        fake
+          ? ctx.src.cat === "video"
+            ? "errNotVideo"
+            : "errNotAudio"
+          : silent
+            ? "errNoAudio"
+            : "errMedia"
+      );
     }
     const data = (await ff.readFile(outPath)) as Uint8Array;
     await ff.deleteFile(outPath).catch(() => {});

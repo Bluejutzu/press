@@ -81,6 +81,8 @@ const en = {
   errToml: "TOML needs named keys at the top",
   errMedia: "This file couldn't be decoded",
   errNoAudio: "This video has no sound",
+  errNotVideo: "This is a picture, not a video",
+  errNotAudio: "This is a picture, not audio",
   errEmpty: "There's nothing in this file to convert",
   errSvg: "This SVG has no size to draw at",
   // category names
@@ -254,6 +256,8 @@ const de: Record<Key, string> = {
   errToml: "TOML braucht ganz oben benannte Schlüssel",
   errMedia: "Diese Datei ließ sich nicht lesen",
   errNoAudio: "Dieses Video hat keinen Ton",
+  errNotVideo: "Das ist ein Bild, kein Video",
+  errNotAudio: "Das ist ein Bild, keine Audiodatei",
   errEmpty: "In dieser Datei ist nichts zum Umwandeln",
   errSvg: "Dieses SVG hat keine Größe zum Zeichnen",
   cat_doc: "Dokumente",

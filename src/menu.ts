@@ -437,6 +437,27 @@ export function openMenu(o: Opts) {
   }
 
   browse();
+
+  // not enough room below the anchor: open upwards when there's more space there,
+  // and let the list scroll if it still doesn't fit
+  const below = window.innerHeight - a.bottom - 24;
+  const above = a.top - 16;
+  const ph = panel.offsetHeight * z;
+  if (ph > below) {
+    const up = above > below;
+    if (up) {
+      wrap.style.top = "auto";
+      wrap.style.bottom = `${o.host.offsetHeight - (a.top - host.top) / z + 8}px`;
+      panel.style.transformOrigin = alignRight
+        ? `${MENU_W - 24}px 100%`
+        : "24px 100%";
+    }
+    const room = up ? above : below;
+    if (ph > room) {
+      list.style.maxHeight = `${(room - (ph - list.offsetHeight * z)) / z}px`;
+      list.style.overflowY = "auto";
+    }
+  }
   panel.style.animation = `pop .3s ${DECEL}`;
   if (matchMedia("(pointer: fine)").matches)
     input.focus({ preventScroll: true });
