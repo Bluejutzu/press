@@ -402,13 +402,14 @@ function fit() {
   const z = zoomOf(dock.parentElement as HTMLElement) || 1;
   const max = (window.innerHeight * 0.62) / z;
   dock.style.setProperty(
-    "--dock-h",
-    `${Math.min(max, body.scrollHeight + 2)}px`
-  );
-  dock.style.setProperty(
     "--dock-w",
     `${Math.min(WIDTH, window.innerWidth / z - 24)}px`
   );
+  // measure at the new width and without the old height cap
+  body.style.maxHeight = "none";
+  const need = body.scrollHeight + 2;
+  body.style.maxHeight = "";
+  dock.style.setProperty("--dock-h", `${Math.min(max, need)}px`);
 }
 
 async function refresh(show: boolean) {

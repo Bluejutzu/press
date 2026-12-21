@@ -1,4 +1,4 @@
-import { convert, isMedia, PressError, type Out } from "./convert";
+import { baseName, convert, isMedia, PressError, type Out } from "./convert";
 import {
   can,
   defaultTarget,
@@ -64,6 +64,9 @@ type Job = {
   status: Key | null;
   out?: Out;
   error?: string;
+  // the output name without its extension, editable in the row
+  stem: string;
+  saved?: boolean;
   thumb: string | null;
   outThumb: string | null;
   trace?: string;
@@ -792,7 +795,7 @@ function rowParts(j: { id: number; file: File; src: Src }) {
   const g = glyph(j.src.cat, { size: 40, viewBox: "-4 -4 32 32", width: 1.6 });
   const badge = h("span", { class: "badge mono", hidden: true });
   const th = h("div", { class: `th sm c-${j.src.cat}` }, g.el, badge);
-  const name = h("span", { class: "row-name" });
+  const name = h("button", { class: "row-name", type: "button" });
   const meta = h("span", { class: "row-meta mono" });
   const pct = h("span", { class: "pct mono" });
   const saveBtn = h(
@@ -856,11 +859,14 @@ function makeJob(it: Item): Job {
     state: "wait",
     p: 0,
     status: null,
+    stem: defaultStem(it.file),
     thumb: it.thumb,
     outThumb: null,
     el,
     ui,
   };
+  ui.name.addEventListener("click", () => rename(j));
+  nameFit.observe(ui.name.parentElement!);
   if (it.thumb) setThumb(ui.th, it.thumb);
   ui.cb.addEventListener("click", () => {
     if (sel.has(j.id)) sel.delete(j.id);
@@ -912,6 +918,107 @@ function makeJob(it: Item): Job {
   return j;
 }
 
+// ---------- output names ----------
+
+const BAD_NAME = /[\\/:*?"<>|\u0000-\u001f]/g;
+const SUFFIX = "_converted";
+
+const defaultStem = (f: File) =>
+  baseName(f.name).replace(/_converted$/, "") + SUFFIX;
+
+function extFor(j: Job) {
+  const n = j.out?.name;
+  if (n && n.lastIndexOf(".") > 0) return n.slice(n.lastIndexOf("."));
+  return `.${split(j.target)[1].toLowerCase()}`;
+}
+
+const outName = (j: Job) => j.stem + extFor(j);
+
+const measure = document.createElement("canvas").getContext("2d")!;
+
+// long names lose their middle, so the start and the "_converted.ext" end stay readable
+function fitName(j: Job) {
+  const el = j.ui.name;
+  const full = outName(j);
+  // minus the button's side padding
+  const w = (el.parentElement?.clientWidth || 0) - 14;
+  const cs = getComputedStyle(el);
+  measure.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const fits = (s: string) => measure.measureText(s).width <= w;
+  let text = full;
+  if (w > 0 && !fits(full)) {
+    const ext = extFor(j).length;
+    const suffix = j.stem.endsWith(SUFFIX) ? SUFFIX.length : 0;
+    // keep a few letters before "_converted"; on tight rows give up the suffix before the start
+    for (const keep of [ext + suffix + 5, ext + suffix, ext + 3]) {
+      const end = full.slice(-Math.min(keep, full.length - 2));
+      let lo = 0;
+      let hi = full.length - end.length;
+      while (lo < hi) {
+        const m = (lo + hi + 1) >> 1;
+        if (fits(full.slice(0, m) + "…" + end)) lo = m;
+        else hi = m - 1;
+      }
+      text = full.slice(0, Math.max(lo, 1)) + "…" + end;
+      if (lo >= 6) break;
+    }
+  }
+  el.textContent = text;
+  el.dataset.tip = text === full ? t("renameHint") : full;
+  el.setAttribute("aria-label", t("renameLabel", { name: full }));
+}
+
+const nameFit = new ResizeObserver(ents => {
+  for (const e of ents) {
+    const j = jobs.find(j => j.ui.name.parentElement === e.target);
+    if (j) fitName(j);
+  }
+});
+
+function rename(j: Job) {
+  const input = h("input", {
+    class: "row-input",
+    value: j.stem,
+    spellcheck: "false",
+    autocomplete: "off",
+    "aria-label": t("renameLabel", { name: outName(j) }),
+  }) as HTMLInputElement;
+  const wrap = h(
+    "div",
+    { class: "row-edit" },
+    input,
+    h("span", { class: "row-ext mono" }, extFor(j))
+  );
+  j.ui.name.replaceWith(wrap);
+  input.focus();
+  input.select();
+  let closed = false;
+  const finish = (keep: boolean) => {
+    if (closed) return;
+    closed = true;
+    if (keep) {
+      const v = input.value.replace(BAD_NAME, "").trim();
+      const next = v || defaultStem(j.file);
+      if (next !== j.stem)
+        log("rename", { custom: next !== defaultStem(j.file) });
+      j.stem = next;
+    }
+    wrap.replaceWith(j.ui.name);
+    syncRow(j);
+    j.ui.name.focus({ preventScroll: true });
+  };
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      finish(true);
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      finish(false);
+    }
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
 function outMeta(j: Job) {
   const o = j.out!;
   const [, fmt] = split(j.target);
@@ -929,13 +1036,11 @@ function syncRow(j: Job) {
   const [cat, fmt] = split(j.target);
   const done = j.state === "done";
   const on = sel.has(j.id);
-  ui.name.textContent = done ? j.out!.name : j.file.name;
-  ui.name.dataset.tip = ui.name.textContent || "";
-  ui.name.setAttribute("data-tip-clip", "");
+  fitName(j);
   let meta = `${j.src.fmt} → ${fmt} · ${fmtSize(j.file.size)}`;
   if (j.state === "wait") meta += ` · ${t("waiting")}`;
   if (j.state === "run" && j.status) meta = t(j.status);
-  if (done) meta = outMeta(j);
+  if (done) meta = outMeta(j) + (j.saved ? ` · ${t("savedShort")}` : "");
   if (j.state === "fail") meta = j.error || t("failed");
   ui.meta.textContent = meta;
   ui.meta.classList.toggle("err", j.state === "fail");
@@ -950,13 +1055,10 @@ function syncRow(j: Job) {
     "aria-label",
     t("pickLabel", { name: j.file.name, fmt })
   );
-  ui.saveBtn.setAttribute(
-    "aria-label",
-    t("save", { name: ui.name.textContent })
-  );
+  ui.saveBtn.setAttribute("aria-label", t("save", { name: outName(j) }));
   ui.retryBtn.setAttribute("aria-label", t("retry"));
   ui.cb.setAttribute("aria-checked", String(on));
-  ui.cb.setAttribute("aria-label", t("select", { name: ui.name.textContent }));
+  ui.cb.setAttribute("aria-label", t("select", { name: outName(j) }));
   ui.cb.classList.toggle("on", on);
   ui.cbPath.style.strokeDashoffset = on ? "0" : "22";
   j.el.classList.toggle("selected", on);
@@ -1045,29 +1147,48 @@ function syncHead() {
   swapHead(selJobs.length > 0);
 }
 
-async function saveJobs(list: Job[]) {
-  const outs = list.filter(j => j.state === "done").map(j => j.out!);
+async function saveJobs(list: Job[], to: Dest = dest) {
+  const done = list.filter(j => j.state === "done");
+  for (const j of done) j.out!.name = outName(j);
+  const outs = done.map(j => j.out!);
   if (!outs.length) return;
   const start = performance.now();
   try {
-    const ok = await save(outs, dest);
-    if (!ok) return log("save.cancel", { dest, count: outs.length });
+    const ok = await save(outs, to);
+    if (!ok) {
+      log("save.cancel", { dest: to, count: outs.length });
+      // folder pickers refuse Downloads ("system files"), so offer the plain download instead
+      if (outs.length > 1)
+        toast(t("folderBlocked"), false, {
+          label: t("downloadInstead"),
+          run: () => saveJobs(list, "downloads"),
+        });
+      return;
+    }
     log("save", {
-      dest,
+      dest: to,
       count: outs.length,
       where: [...new Set(ok.map(p => p.where))],
       bytes: outs.reduce((n, o) => n + o.blob.size, 0),
       ms: Math.round(performance.now() - start),
     });
+    for (const j of done) {
+      j.saved = true;
+      syncRow(j);
+    }
     const what =
-      outs.length === 1 ? outs[0].name : t("nFiles", { n: outs.length });
-    toast(t(dest === "ask" && canAsk ? "savedTo" : "downloaded", { what }));
+      outs.length === 1 ? ok[0].name : t("nFiles", { n: outs.length });
+    toast(
+      t(ok.some(p => p.where !== "downloads") ? "savedTo" : "downloaded", {
+        what,
+      })
+    );
     void remember(list, ok);
   } catch (e) {
     log(
       "save.fail",
       {
-        dest,
+        dest: to,
         count: outs.length,
         ...errInfo(
           e,
@@ -1080,6 +1201,11 @@ async function saveJobs(list: Job[]) {
   }
 }
 
+// converted but never saved would be lost on reload, so the browser asks first
+window.addEventListener("beforeunload", e => {
+  if (jobs.some(j => j.state === "run" || (j.state === "done" && !j.saved)))
+    e.preventDefault();
+});
 async function remember(list: Job[], placed: Placed[]) {
   const entries: Entry[] = [];
   for (const p of placed) {
@@ -1440,22 +1566,46 @@ for (const input of [pickInput, addInput])
 let toastEl: HTMLElement | null = null;
 let toastT = 0;
 
-function toast(msg: string, bad = false) {
+function toast(
+  msg: string,
+  bad = false,
+  action?: { label: string; run: () => void }
+) {
   clearTimeout(toastT);
   toastEl?.remove();
   const el = h(
     "div",
-    { class: `toast${bad ? " bad" : ""}`, role: "status" },
-    icon(bad ? "x" : "check", 16, 2.4),
-    msg
+    {
+      class: `toast${bad ? " bad" : ""}${action ? " act" : ""}`,
+      role: "status",
+    },
+    icon(bad ? "x" : action ? "save" : "check", 16, 2.4),
+    h("span", {}, msg)
   );
+  if (action)
+    el.append(
+      h(
+        "button",
+        {
+          class: "toast-btn press",
+          onclick: () => {
+            el.remove();
+            action.run();
+          },
+        },
+        action.label
+      )
+    );
   if (!reduced()) el.style.animation = `rise .4s ${DECEL}`;
   document.body.append(el);
   toastEl = el;
-  toastT = window.setTimeout(() => {
-    if (toastEl === el) toastEl = null;
-    void leave(el, "sink", 200);
-  }, 2800);
+  toastT = window.setTimeout(
+    () => {
+      if (toastEl === el) toastEl = null;
+      void leave(el, "sink", 200);
+    },
+    action ? 7000 : 2800
+  );
 }
 
 // ---------- text ----------

@@ -52,6 +52,12 @@ const en = {
   toDark: "Switch to dark mode",
   language: "Language",
   remember: "Remember what I save",
+  renameLabel: "Rename {name}",
+  renameHint: "Click to rename",
+  savedShort: "Saved",
+  folderBlocked:
+    "Nothing saved. Browsers don't let you pick Downloads as a folder.",
+  downloadInstead: "Save to Downloads",
   motionOff: "Reduce motion",
   motionOn: "Turn motion back on",
   rememberHint: "Only file names and where they went. Stays in this browser.",
@@ -217,6 +223,12 @@ const de: Record<Key, string> = {
   toDark: "Zum dunklen Design wechseln",
   language: "Sprache",
   remember: "Merken, was ich speichere",
+  renameLabel: "{name} umbenennen",
+  renameHint: "Zum Umbenennen klicken",
+  savedShort: "Gespeichert",
+  folderBlocked:
+    "Nichts gespeichert. Browser lassen Downloads nicht als Ordner auswählen.",
+  downloadInstead: "In Downloads speichern",
   motionOff: "Bewegung reduzieren",
   motionOn: "Bewegung wieder einschalten",
   rememberHint:
