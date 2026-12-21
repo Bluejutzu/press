@@ -1223,6 +1223,7 @@ async function remember(list: Job[], placed: Placed[]) {
       where: p.where,
       dir: p.dir,
       handle: p.handle,
+      copy: p.where === "downloads" ? p.out.blob : undefined,
       thumb: thumb
         ? await fetch(thumb)
             .then(r => r.blob())

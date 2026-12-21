@@ -18,9 +18,16 @@ export type Entry = {
   dir?: string;
   handle?: FileSystemFileHandle;
   thumb?: Blob;
+  // our own copy of a plain download, since the browser never says where those went
+  copy?: Blob;
+  // why a download has no copy
+  noCopy?: "big" | "room";
 };
 
 const MAX = 200;
+// decimal megabytes, same as the sizes shown everywhere else
+export const COPY_MAX = 25_000_000;
+const COPY_TOTAL = 300_000_000;
 
 let dbp: Promise<IDBDatabase> | null = null;
 
@@ -78,15 +85,38 @@ function setRemembering(on: boolean) {
 export async function record(entries: Entry[]) {
   if (!remembering() || !entries.length) return;
   try {
-    for (const e of entries) await req("readwrite", s => s.add(e));
+    for (const e of entries) {
+      if (e.copy && e.copy.size > COPY_MAX) {
+        e.copy = undefined;
+        e.noCopy = "big";
+      }
+      await req("readwrite", s => s.add(e));
+    }
+    const list = await all();
+    for (const old of list.slice(MAX))
+      await req("readwrite", s => s.delete(old.id!));
+    // over the total, the oldest copies go first; the entries themselves stay
+    let used = 0;
+    let dropped = 0;
+    for (const e of list.slice(0, MAX)) {
+      if (!e.copy) continue;
+      if (used + e.copy.size <= COPY_TOTAL) {
+        used += e.copy.size;
+        continue;
+      }
+      e.copy = undefined;
+      e.noCopy = "room";
+      dropped++;
+      await req("readwrite", s => s.put(e));
+    }
     log("history.add", {
       count: entries.length,
       where: [...new Set(entries.map(e => e.where))],
       handles: entries.filter(e => e.handle).length,
+      copies: entries.filter(e => e.copy).length,
+      copyBytes: used,
+      dropped,
     });
-    const list = await all();
-    for (const old of list.slice(MAX))
-      await req("readwrite", s => s.delete(old.id!));
     await refresh(true);
   } catch (e) {
     log("history.add.fail", errInfo(e), "warn");
@@ -138,6 +168,14 @@ const WIDTH = 600;
 const title = h("span", { class: "dock-title" });
 const count = h("span", { class: "mono muted" });
 const clear = h("button", { class: "ghost sm hv press" });
+const usageFill = h("i");
+const usageText = h("span", { class: "mono" });
+const usage = h(
+  "span",
+  { class: "dock-usage", hidden: true },
+  h("span", { class: "usage-bar", "aria-hidden": "true" }, usageFill),
+  usageText
+);
 const list = h("div", { class: "dock-list" });
 const body = h(
   "div",
@@ -149,6 +187,7 @@ const body = h(
     title,
     count,
     h("span", { class: "grow" }),
+    usage,
     clear
   ),
   list
@@ -203,6 +242,8 @@ const viewable = (e: Entry) =>
 
 // asks for read access when needed; a click counts as the go-ahead the browser wants
 async function getFile(e: Entry) {
+  if (!e.handle && e.copy)
+    return new File([e.copy], e.name, { type: e.copy.type });
   const hd = e.handle!;
   const opts = { mode: "read" } as const;
   const p = hd as FileSystemFileHandle & {
@@ -280,7 +321,7 @@ function row(e: Entry, i: number) {
   };
 
   const btns: HTMLElement[] = [];
-  if (e.handle) {
+  if (e.handle || e.copy) {
     if (viewable(e))
       btns.push(
         h(
@@ -314,7 +355,13 @@ function row(e: Entry, i: number) {
       )
     );
   } else {
-    status.textContent = t("histGone");
+    status.textContent = t(
+      e.noCopy === "big"
+        ? "histTooBig"
+        : e.noCopy === "room"
+          ? "histNoRoom"
+          : "histGone"
+    );
     status.hidden = false;
     status.classList.add("soft");
   }
@@ -375,6 +422,17 @@ function row(e: Entry, i: number) {
 function syncCount() {
   count.textContent = entries.length ? String(entries.length) : "";
   peekCount.textContent = entries.length ? String(entries.length) : "";
+  const used = entries.reduce(
+    (n, e) => n + (e.copy?.size || 0) + (e.thumb?.size || 0),
+    0
+  );
+  usage.hidden = !used;
+  usageText.textContent = t("storageUsed", {
+    used: fmtSize(used),
+    max: `${COPY_TOTAL / 1e6} MB`,
+  });
+  usage.dataset.tip = t("storageTip", { max: `${COPY_MAX / 1e6} MB` });
+  usageFill.style.transform = `scaleX(${Math.min(1, used / COPY_TOTAL).toFixed(3)})`;
 }
 
 function render() {

@@ -60,7 +60,13 @@ const en = {
   downloadInstead: "Save to Downloads",
   motionOff: "Reduce motion",
   motionOn: "Turn motion back on",
-  rememberHint: "Only file names and where they went. Stays in this browser.",
+  rememberHint:
+    "File names, where they went, and copies of downloads up to 25 MB. Stays in this browser.",
+  storageUsed: "{used} of {max}",
+  storageTip:
+    "Copies of downloaded files up to {max}, so they can be reopened. Oldest go first.",
+  histTooBig: "Too big to keep a copy",
+  histNoRoom: "Copy removed to make room",
   history: "Past conversions",
   historyEmpty: "Nothing here yet. Files you save from now on show up here.",
   clearAll: "Clear",
@@ -234,7 +240,12 @@ const de: Record<Key, string> = {
   motionOff: "Bewegung reduzieren",
   motionOn: "Bewegung wieder einschalten",
   rememberHint:
-    "Nur Dateinamen und wohin sie gingen. Bleibt in diesem Browser.",
+    "Dateinamen, wohin sie gingen, und Kopien von Downloads bis 25 MB. Bleibt in diesem Browser.",
+  storageUsed: "{used} von {max}",
+  storageTip:
+    "Kopien heruntergeladener Dateien bis {max}, damit sie sich wieder öffnen lassen. Die ältesten fliegen zuerst raus.",
+  histTooBig: "Zu groß für eine Kopie",
+  histNoRoom: "Kopie entfernt, um Platz zu schaffen",
   history: "Frühere Umwandlungen",
   historyEmpty:
     "Noch leer. Dateien, die du ab jetzt speicherst, tauchen hier auf.",
