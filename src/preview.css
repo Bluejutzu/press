@@ -291,25 +291,326 @@
 
 /* ---------- pages, video, sound ---------- */
 
-.pv-pages {
-  overflow-y: auto;
-  overscroll-behavior: contain;
+.pv-doc {
   display: flex;
   flex-direction: column;
+}
+
+.pv-docbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 16px;
-  padding: 20px 16px;
-  background: var(--sf2);
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--bd);
+}
+
+.pv-docbar > div {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pv-docbar > :last-child {
+  justify-content: flex-end;
+}
+
+.pv-docbar i {
+  width: 1px;
+  height: 18px;
+  margin: 0 8px;
+  background: var(--bd2);
+}
+
+.pv-docbar .icon-btn[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ac);
+}
+
+.pv-goto {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--tx3);
+  white-space: nowrap;
+}
+
+.pv-pagebox {
+  width: 42px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--bd2);
+  border-radius: 8px;
+  background: var(--sf);
+  color: var(--tx);
+  font-size: 12px;
+  text-align: center;
+}
+
+.pv-docrow {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.pv-side {
+  flex: none;
+  width: 190px;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--bd);
+  background: var(--m1);
+}
+
+.pv-side-tabs {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding: 8px 8px 0;
+}
+
+.pv-side-tabs button {
+  flex: 1;
+  height: 30px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  color: var(--tx2);
+}
+
+.pv-side-tabs button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--tx);
+  font-weight: 500;
+}
+
+.pv-thumbs,
+.pv-outline {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
-.pv-page {
+.pv-thumbs {
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+}
+
+.pv-thumb {
   flex: none;
-  width: min(100%, 860px);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--tx3);
+}
+
+.pv-thumb-pic {
+  width: calc(116px * min(1, var(--w) / var(--h) * 1.4));
+  aspect-ratio: var(--w) / var(--h);
+  border-radius: 4px;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--bd2);
+  transition: box-shadow 0.2s;
+}
+
+.pv-thumb:hover .pv-thumb-pic {
+  box-shadow: 0 0 0 2px var(--bd2);
+}
+
+.pv-thumb[aria-current] {
+  color: var(--ac);
+}
+
+.pv-thumb[aria-current] .pv-thumb-pic {
+  box-shadow: 0 0 0 2.5px var(--ac);
+}
+
+.pv-outline {
+  gap: 1px;
+  padding: 8px;
+}
+
+.pv-outline button {
+  flex: none;
+  padding: 6px 8px 6px calc(8px + var(--depth) * 12px);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--tx2);
+}
+
+.pv-find {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 28px);
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  background: var(--m1);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, var(--menu-shadow));
+}
+
+.pv-find input {
+  width: 190px;
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--tx);
+  font: 13.5px var(--sans);
+}
+
+.pv-find .mono {
+  flex: none;
+  margin: 0 6px;
+  font-size: 11.5px;
+}
+
+.pv-find .icon-btn {
+  flex: none;
+}
+
+.pv-pages {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 16px;
+  outline: 0;
+  background: var(--sf2);
+  scrollbar-gutter: stable;
+  touch-action: pan-x pan-y;
+}
+
+/* auto margins, because centering would cut off the left side when zoomed in */
+.pv-page {
+  position: relative;
+  flex: none;
+  width: calc(var(--total-scale-factor) * var(--w) * 1px);
+  height: calc(var(--total-scale-factor) * var(--h) * 1px);
+  margin: 0 auto;
   background: #fff;
   border-radius: 4px;
   overflow: hidden;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
+}
+
+.pv-thumb canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pv-link {
+  position: absolute;
+  z-index: 1;
+  border-radius: 2px;
+}
+
+.pv-link:hover {
+  background: rgba(43, 108, 212, 0.14);
+}
+
+.pv-print {
+  position: fixed;
+  width: 0;
+  height: 0;
+  border: 0;
+  visibility: hidden;
+}
+
+/* pdf.js puts every bit of text where it's printed and expects these rules */
+.pv-textlayer {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
+
+.pv-textlayer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.pv-textlayer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.pv-textlayer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.pv-textlayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+}
+
+.pv-textlayer > :not(.markedContent, .end),
+.pv-textlayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  font-size: calc(
+    var(--total-scale-factor) * var(--min-font-size) * var(--font-height, 0)
+  );
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1))
+    scale(calc(1 / var(--min-font-size)));
+}
+
+.pv-textlayer .markedContent {
+  display: contents;
+}
+
+.pv-textlayer ::selection {
+  color: transparent;
+  background: rgba(43, 108, 212, 0.3);
+}
+
+.pv-textlayer .end {
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.pv-textlayer.selecting .end {
+  top: 0;
+}
+
+::highlight(pv-hit) {
+  background: rgba(255, 200, 0, 0.42);
+}
+
+::highlight(pv-hit-now) {
+  background: rgba(255, 110, 0, 0.55);
 }
 
 .pv-page canvas {
@@ -779,23 +1080,43 @@
     min-height: 52px;
   }
 
+  .pv-docbar {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 8px;
+  }
+
+  .pv-docbar :is(i, .by, .print) {
+    display: none;
+  }
+
+  /* over the page instead of next to it, there's no room for both */
+  .pv-side {
+    position: absolute;
+    z-index: 4;
+    inset: 0 auto 0 0;
+    box-shadow: 8px 0 24px rgba(0, 0, 0, var(--menu-shadow));
+  }
+
+  /* anything smaller makes iphones zoom in when typing */
+  .pv-find input,
+  .pv-pagebox {
+    font-size: 16px;
+  }
+
+  .pv-pages {
+    padding: 12px 8px;
+    scrollbar-gutter: auto;
+  }
+
   .pv-dialog > .toast {
     bottom: 124px;
   }
 }
 
-/* fingers pinch and double tap, so only the way back to normal is left */
+/* fingers pinch and double tap, so they don't need plus and minus */
 @media (pointer: coarse) {
-  .pv-zoom .icon-btn {
+  .icon-btn.by {
     display: none;
-  }
-
-  .pv-zoom {
-    transition: opacity 0.2s;
-  }
-
-  .pv-image:not(.zoomed) .pv-zoom {
-    opacity: 0;
-    pointer-events: none;
   }
 }

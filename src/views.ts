@@ -2,6 +2,7 @@ import { codeBlock, colorize, langOf } from "./code";
 import type { Block, Run } from "./convert/core";
 import { srcOf, type Cat, type Src } from "./formats";
 import { lang, t } from "./i18n";
+import { pdfView } from "./pdfview";
 import { DECEL, fmtSize, glyph, h, icon, reduced, zoomOf } from "./ui";
 
 // ---- everything the preview can draw. Each view takes a file and hands back
@@ -23,7 +24,13 @@ export type Entry = { name: string; size: number; load(): Promise<Blob> };
 export type Input = { name: string; src: Src; blob: Blob };
 
 // where an image was looked at, relative to its size, so it survives swapping the file
-export type Cam = { rel: number; x: number; y: number; ratio: number };
+export type Cam = {
+  rel: number;
+  x: number;
+  y: number;
+  ratio: number;
+  rot: number;
+};
 
 export type View = {
   el: HTMLElement;
@@ -36,6 +43,10 @@ export type View = {
   // never for svg and html: opened like that, a page could run its scripts
   tab?: boolean;
   cam?: () => Cam;
+  // the part that scrolls, when it isn't the whole element
+  focus?: HTMLElement;
+  // `mod` is ctrl or cmd. True when the key did something here
+  key?(k: string, mod: boolean): boolean;
   // runs once the element is on the page
   start?(): void;
   dispose?(): void;
@@ -173,14 +184,13 @@ async function imageView(i: Input, start?: Cam): Promise<View> {
 
   const pct = h("button", {
     class: "pv-pct mono press",
-    "data-tip": t("zoomFit"),
-    onclick: () => go(fit(), 0, 0, true),
+    onclick: () => (fitted ? go(1, 0, 0, true) : go(fit(), 0, 0, true)),
   });
   const zoomBtn = (name: "minus" | "plus", label: string, by: number) =>
     h(
       "button",
       {
-        class: "icon-btn md hv press",
+        class: "icon-btn md hv press by",
         "aria-label": label,
         onclick: () => go(k * by, x * by, y * by, true),
       },
@@ -195,7 +205,16 @@ async function imageView(i: Input, start?: Cam): Promise<View> {
       { class: "pv-zoom" },
       zoomBtn("minus", t("zoomOut"), 1 / 1.5),
       pct,
-      zoomBtn("plus", t("zoomIn"), 1.5)
+      zoomBtn("plus", t("zoomIn"), 1.5),
+      h(
+        "button",
+        {
+          class: "icon-btn md hv press",
+          "aria-label": t("rotate"),
+          onclick: () => rotate(),
+        },
+        icon("rotate", 16, 2)
+      )
     )
   );
 
@@ -203,14 +222,18 @@ async function imageView(i: Input, start?: Cam): Promise<View> {
   let x = 0;
   let y = 0;
   let fitted = true;
+  // keeps counting up, so it always turns the same way
+  let rot = start?.rot ?? 0;
+  const wide = () => (rot % 180 ? ht : w);
+  const tall = () => (rot % 180 ? w : ht);
 
   const fit = () => {
     // vectors fill the window, tiny icons may grow a little, everything else at most its real size
     const max = svg ? Infinity : Math.max(w, ht) <= 64 ? 4 : 1;
     return Math.min(
       max,
-      Math.max(40, el.clientWidth - 32) / w,
-      Math.max(40, el.clientHeight - 32) / ht
+      Math.max(40, el.clientWidth - 32) / wide(),
+      Math.max(40, el.clientHeight - 32) / tall()
     );
   };
   const go = (nk: number, nx: number, ny: number, smooth = false) => {
@@ -218,17 +241,23 @@ async function imageView(i: Input, start?: Cam): Promise<View> {
     k = Math.min(Math.max(nk, f), Math.max(8, f * 8));
     fitted = k <= f * 1.001;
     // the picture can't be dragged out of sight
-    const mx = Math.max(0, (w * k - el.clientWidth) / 2 + 16);
-    const my = Math.max(0, (ht * k - el.clientHeight) / 2 + 16);
+    const mx = Math.max(0, (wide() * k - el.clientWidth) / 2 + 16);
+    const my = Math.max(0, (tall() * k - el.clientHeight) / 2 + 16);
     x = fitted ? 0 : Math.max(-mx, Math.min(mx, nx));
     y = fitted ? 0 : Math.max(-my, Math.min(my, ny));
     pic.classList.toggle("smooth", smooth);
     pic.classList.toggle("crisp", k >= 3);
-    pic.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${k})`;
+    pic.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px) rotate(${rot}deg) scale(${k})`;
     // the checks behind it stay the same size at any zoom
     pic.style.setProperty("--check", `${20 / k}px`);
     el.classList.toggle("zoomed", !fitted);
     pct.textContent = `${Math.round(k * 100)}%`;
+    pct.dataset.tip = t(fitted ? "realSize" : "zoomFit");
+  };
+  const rotate = () => {
+    rot += 90;
+    if (fitted) go(0, 0, 0, true);
+    else go(k, -y, x, true);
   };
   // keeps the spot under the pointer where it is
   const zoomAt = (nk: number, px: number, py: number, smooth = false) => {
@@ -250,7 +279,9 @@ async function imageView(i: Input, start?: Cam): Promise<View> {
     e => {
       e.preventDefault();
       const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      zoomAt(k * Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0016)), ...spot(e));
+      // pinching a trackpad sends tiny steps, a mouse wheel with ctrl big ones
+      const by = e.ctrlKey ? Math.max(-20, Math.min(20, d)) * 0.01 : d * 0.0016;
+      zoomAt(k * Math.exp(-by), ...spot(e));
     },
     { passive: false }
   );
@@ -326,11 +357,24 @@ async function imageView(i: Input, start?: Cam): Promise<View> {
   };
   el.addEventListener("pointerup", lift);
   el.addEventListener("pointercancel", lift);
-  el.addEventListener("keydown", e => {
-    if (e.key === "+" || e.key === "=") go(k * 1.5, x * 1.5, y * 1.5, true);
-    else if (e.key === "-") go(k / 1.5, x / 1.5, y / 1.5, true);
-    else if (e.key === "0") go(fit(), 0, 0, true);
-  });
+  const ARROWS: Record<string, [number, number]> = {
+    ArrowLeft: [80, 0],
+    ArrowRight: [-80, 0],
+    ArrowUp: [0, 80],
+    ArrowDown: [0, -80],
+  };
+  const key = (name: string, mod: boolean) => {
+    const arrow = ARROWS[name];
+    if (name === "+" || name === "=") go(k * 1.5, x * 1.5, y * 1.5, true);
+    else if (name === "-") go(k / 1.5, x / 1.5, y / 1.5, true);
+    else if (name === "0") go(fit(), 0, 0, true);
+    else if (mod) return false;
+    else if (name === "1") go(1, x / k, y / k, true);
+    else if (name === "r") rotate();
+    else if (arrow && !fitted) go(k, x + arrow[0], y + arrow[1], true);
+    else return false;
+    return true;
+  };
 
   const watch = new ResizeObserver(() => (fitted ? go(0, 0, 0) : go(k, x, y)));
   const same = start && Math.abs(start.ratio / (w / ht) - 1) < 0.02;
@@ -347,88 +391,24 @@ async function imageView(i: Input, start?: Cam): Promise<View> {
           new ClipboardItem({ "image/png": toPng(pic, w, ht) }),
         ]),
     },
+    key,
     cam: () => ({
       rel: k / fit(),
-      x: x / (w * k),
-      y: y / (ht * k),
+      x: x / (wide() * k),
+      y: y / (tall() * k),
       ratio: w / ht,
+      rot,
     }),
     start() {
       if (same && start.rel > 1.001) {
         const nk = fit() * start.rel;
-        go(nk, start.x * w * nk, start.y * ht * nk);
+        go(nk, start.x * wide() * nk, start.y * tall() * nk);
       } else go(0, 0, 0);
       watch.observe(el);
     },
     dispose() {
       watch.disconnect();
       if (url) URL.revokeObjectURL(url);
-    },
-  };
-}
-
-// ---- pdf
-
-async function pdfView(i: Input): Promise<View> {
-  const { openPdf, renderPage } = await import("./convert/pdf");
-  const doc = await openPdf(new Uint8Array(await i.blob.arrayBuffer()));
-  const first = (await doc.getPage(1)).getViewport({ scale: 1 });
-  const el = h("div", { class: "pv-pages" });
-  const near = new Set<number>();
-  let gone = false;
-  let chain: Promise<unknown> = Promise.resolve();
-
-  const draw = async (n: number, page: HTMLElement) => {
-    if (gone || !near.has(n) || page.firstChild) return;
-    const width = Math.min(
-      2400,
-      page.clientWidth * zoomOf(page) * devicePixelRatio
-    );
-    const c = await renderPage(doc, n, { width });
-    if (gone || !near.has(n)) return;
-    page.style.aspectRatio = `${c.width} / ${c.height}`;
-    page.replaceChildren(c);
-    if (!reduced())
-      c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
-  };
-  // only pages close to the window are drawn, so long files stay light
-  const eye = new IntersectionObserver(
-    list => {
-      for (const e of list) {
-        const page = e.target as HTMLElement;
-        const n = +page.dataset.page!;
-        if (e.isIntersecting) {
-          near.add(n);
-          chain = chain.then(() => draw(n, page)).catch(() => {});
-        } else {
-          near.delete(n);
-          page.replaceChildren();
-        }
-      }
-    },
-    { root: el, rootMargin: "100% 0px" }
-  );
-  for (let n = 1; n <= doc.numPages; n++) {
-    const page = h("div", {
-      class: "pv-page",
-      role: "img",
-      "aria-label": t("pageN", { n, m: doc.numPages }),
-      "data-page": n,
-    });
-    page.style.aspectRatio = `${first.width} / ${first.height}`;
-    el.append(page);
-  }
-  return {
-    el,
-    facts: [
-      t(doc.numPages === 1 ? "page1" : "pages", { n: num(doc.numPages) }),
-    ],
-    tab: true,
-    start: () => el.childNodes.forEach(p => eye.observe(p as Element)),
-    dispose() {
-      gone = true;
-      eye.disconnect();
-      void doc.loadingTask.destroy();
     },
   };
 }

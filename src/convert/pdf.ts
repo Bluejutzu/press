@@ -5,7 +5,7 @@ import type { Block } from "./core";
 
 let lib: Promise<typeof import("pdfjs-dist")> | null = null;
 
-function pdfjs() {
+export function pdfjs() {
   return (lib ??= (async () => {
     const [m, worker] = await Promise.all([
       import("pdfjs-dist"),
@@ -31,12 +31,18 @@ export async function openPdf(data: Uint8Array) {
 export async function renderPage(
   doc: PDFDocumentProxy,
   n: number,
-  opts: { scale?: number; width?: number; white?: boolean } = {}
+  opts: {
+    scale?: number;
+    width?: number;
+    white?: boolean;
+    rotate?: number;
+  } = {}
 ) {
   const page = await doc.getPage(n);
-  const base = page.getViewport({ scale: 1 });
+  const rotation = page.rotate + (opts.rotate ?? 0);
+  const base = page.getViewport({ scale: 1, rotation });
   const scale = opts.width ? opts.width / base.width : (opts.scale ?? 2);
-  const vp = page.getViewport({ scale });
+  const vp = page.getViewport({ scale, rotation });
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(vp.width);
   canvas.height = Math.ceil(vp.height);

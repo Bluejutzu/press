@@ -348,7 +348,7 @@ async function show(dir = 0, far = 28) {
   next.el.tabIndex = -1;
   body.replaceChildren(next.el);
   // so the arrow keys scroll what's shown
-  if (idle) next.el.focus({ preventScroll: true });
+  if (idle) (next.focus ?? next.el).focus({ preventScroll: true });
   viewSeg.set(
     ids.map(v => [v, t(`v_${v}` as Key)]),
     id
@@ -660,23 +660,17 @@ dialog.addEventListener("close", () => {
 });
 
 dialog.addEventListener("keydown", e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.altKey) return;
   const on = e.target as HTMLElement;
-  if (on instanceof HTMLMediaElement) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const typing = on instanceof HTMLInputElement;
+  if ((mod || !typing) && view?.key?.(e.key, mod)) return e.preventDefault();
+  if (mod || typing || on instanceof HTMLMediaElement) return;
   if (e.key === "ArrowLeft") step(-1);
   else if (e.key === "ArrowRight") step(1);
   else if (e.key === " " && !on.closest("button, a")) closePreview();
   else return;
   e.preventDefault();
-});
-// zoom keys work wherever the focus is
-dialog.addEventListener("keydown", e => {
-  if (
-    view?.cam &&
-    "+-=0".includes(e.key) &&
-    !view.el.contains(e.target as Node)
-  )
-    view.el.dispatchEvent(new KeyboardEvent("keydown", { key: e.key }));
 });
 
 // ---- opening it from the page
