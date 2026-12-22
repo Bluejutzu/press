@@ -1,6 +1,6 @@
 import { gunzipSync, unzipSync, zipSync } from "fflate";
 
-import { PressError, bytes, out, type Ctx, type Out } from "./core";
+import { PressError, bytes, checkAbort, out, type Ctx, type Out } from "./core";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -109,6 +109,30 @@ async function entries(ctx: Ctx): Promise<Record<string, Uint8Array>> {
     }
   }
   throw new PressError("errRead");
+}
+
+// many files into one zip, untouched. Twins get a number so none is lost
+export async function packAll(files: File[], ctx: Ctx): Promise<Out> {
+  const all: Record<string, Uint8Array> = Object.create(null);
+  const taken = new Set<string>();
+  for (const [i, f] of files.entries()) {
+    const dot = f.name.lastIndexOf(".");
+    const stem = dot > 0 ? f.name.slice(0, dot) : f.name;
+    const ext = dot > 0 ? f.name.slice(dot) : "";
+    let name = f.name;
+    // Windows treats A.pdf and a.pdf as the same file
+    for (let n = 2; taken.has(name.toLowerCase()); n++)
+      name = `${stem} (${n})${ext}`;
+    taken.add(name.toLowerCase());
+    all[name] = await bytes(f);
+    checkAbort(ctx.signal);
+    ctx.progress((0.6 * (i + 1)) / files.length);
+  }
+  return {
+    ...out(zipSync(all, { level: 6 }), ctx),
+    count: files.length,
+    countKind: "files",
+  };
 }
 
 export async function archiveTo(ctx: Ctx): Promise<Out> {

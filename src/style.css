@@ -204,13 +204,15 @@ input.vh:focus-visible + label {
 /* ---------- header ---------- */
 
 .top {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
   padding: 14px 20px;
 }
 
 .brand {
+  justify-self: start;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -225,9 +227,113 @@ input.vh:focus-visible + label {
 }
 
 .top-end {
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.mode-switch {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--hover);
+  transition: background 0.4s;
+}
+
+.mode-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 2);
+  border-radius: 11px;
+  background: var(--sf);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  transform: translateX(calc(var(--at, 0) * 100%));
+  transition:
+    transform 0.45s var(--emph),
+    background 0.4s;
+}
+
+.mode-option {
+  position: relative;
+  height: 34px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 11px;
+  color: var(--tx2);
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    color 0.3s,
+    transform 0.2s var(--emph);
+}
+
+.mode-option:hover,
+.mode-option[aria-checked="true"] {
+  color: var(--tx);
+}
+
+.mode-art {
+  flex: none;
+  transition: color 0.3s;
+}
+
+[aria-checked="true"] > .mode-art {
+  color: var(--ac);
+}
+
+.mode-art .shape {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.mode-art .block {
+  transform-box: fill-box;
+  transform-origin: bottom;
+}
+
+[aria-checked="true"] > .mode-art .block {
+  animation: raise 0.5s var(--decel) both;
+}
+
+[aria-checked="true"] > .mode-art .low {
+  animation-delay: 0.08s;
+}
+
+[aria-checked="true"] > .mode-art .win {
+  animation: fade 0.25s calc(0.25s + var(--i) * 70ms) both;
+}
+
+[aria-checked="true"] > .mode-art .shape {
+  animation: shapein 0.5s cubic-bezier(0.34, 1.45, 0.5, 1) both;
+}
+
+.mode-art .shape:nth-child(2) {
+  animation-delay: 0.07s !important;
+}
+
+.mode-art .shape:nth-child(3) {
+  animation-delay: 0.14s !important;
+}
+
+@keyframes raise {
+  from {
+    transform: scaleY(0.35);
+  }
+}
+
+@keyframes shapein {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-40deg);
+  }
 }
 
 .lang {
@@ -783,6 +889,15 @@ button.row-name:hover {
 
 .cat.back {
   color: var(--tx2);
+}
+
+.cat.more {
+  color: var(--tx2);
+}
+
+.cat.more .cat-glyph {
+  width: 22px;
+  place-items: center;
 }
 
 .cat-glyph {
@@ -1500,6 +1615,21 @@ label.icon-btn.bordered:active svg {
   .ghost.sm .muted {
     display: none;
   }
+  .top {
+    grid-template-columns: auto 1fr auto;
+    gap: 8px;
+    padding: 12px;
+  }
+  .brand span,
+  .mode-label {
+    display: none;
+  }
+  .mode-switch {
+    justify-self: center;
+  }
+  .top-end {
+    gap: 2px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1770,6 +1900,31 @@ html[data-motion="reduce"] *::after {
 
 @media (max-width: 420px) {
   .usage-bar {
+    display: none;
+  }
+}
+
+/* the zip button has to share the row with everything else */
+@media (max-width: 560px) {
+  .toolbar {
+    gap: 4px;
+  }
+
+  .toolbar .ghost {
+    padding: 0 8px;
+  }
+
+  .zip-all:not([hidden]) ~ .hint {
+    display: none;
+  }
+
+  .zip-all:not([hidden]) ~ .send {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 420px) {
+  .zip-all span {
     display: none;
   }
 }

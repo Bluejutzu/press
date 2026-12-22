@@ -1,7 +1,6 @@
 import { baseName, convert, isMedia, PressError, type Out } from "./convert";
 import {
   can,
-  defaultTarget,
   mimeCat,
   split,
   srcOf,
@@ -13,6 +12,7 @@ import { mountDock, record, rememberToggle, type Entry } from "./history";
 import { lang, onLang, setLang, t, type Key, type Lang } from "./i18n";
 import { errInfo, ext, log, trace } from "./log";
 import { openMenu } from "./menu";
+import { mode, onMode, startTarget } from "./mode";
 import {
   canAsk,
   save,
@@ -21,6 +21,7 @@ import {
   type Dest,
   type Placed,
 } from "./save";
+import { modeSwitch, syncMode } from "./switch";
 import { thumbFor } from "./thumbs";
 import {
   ACCEL,
@@ -47,6 +48,8 @@ type Item = {
   file: File;
   src: Src;
   target: Target;
+  // chosen by hand, so switching modes leaves it alone
+  picked?: boolean;
   thumb: string | null;
   el: HTMLElement;
   pill: HTMLButtonElement;
@@ -57,6 +60,8 @@ type Item = {
 type Job = {
   id: number;
   file: File;
+  // several files going into one zip; `file` then only stands in for them
+  pack?: File[];
   src: Src;
   target: Target;
   state: "wait" | "run" | "done" | "fail";
@@ -297,6 +302,7 @@ const header = h(
     ),
     h("span", {}, "Press")
   ),
+  modeSwitch,
   h("div", { class: "top-end" }, langGroup, motionBtn, themeBtn)
 );
 
@@ -317,19 +323,17 @@ const fanTf = [
   "translateY(-8px)",
   "rotate(14deg) translateY(2px)",
 ];
+const fanCats = (): Cat[] =>
+  mode === "office" ? ["doc", "sheet", "archive"] : ["doc", "image", "audio"];
+const fanGlyphs = fanCats().map((c, i) => {
+  const g = glyph(c, { size: 32, viewBox: "-1 -1 26 26", width: 1.4, fill: 0 });
+  g.el.style.transform = fanTf[i];
+  return g;
+});
 const restFan = h(
   "div",
   { class: "fan rest", "aria-hidden": "true" },
-  ...(["doc", "image", "audio"] as Cat[]).map((c, i) => {
-    const g = glyph(c, {
-      size: 32,
-      viewBox: "-1 -1 26 26",
-      width: 1.4,
-      fill: 0,
-    });
-    g.el.style.transform = fanTf[i];
-    return g.el;
-  })
+  ...fanGlyphs.map(g => g.el)
 );
 const empty = h(
   "div",
@@ -364,6 +368,17 @@ const setAll = h(
   setAllText,
   setAllChev
 );
+const zipAllText = h("span");
+const zipAll = h(
+  "button",
+  {
+    class: "ghost zip-all hv press",
+    hidden: true,
+    onclick: () => zipTogether(),
+  },
+  icon("pack", 17, 1.8),
+  zipAllText
+);
 const hint = h("span", { class: "hint" });
 const sendPath = s("path", { class: "morph" });
 setD(sendPath, ARROW);
@@ -392,6 +407,7 @@ const toolbar = h(
   addInput,
   addLabel,
   setAll,
+  zipAll,
   rememberToggle(),
   hint,
   sendBtn
@@ -465,6 +481,13 @@ function setTitle(text: string) {
   );
 }
 
+function reveal(el: HTMLElement, show: boolean) {
+  if (show === !el.hidden) return;
+  el.hidden = !show;
+  if (show && !reduced())
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+}
+
 function syncComposer() {
   const has = items.length > 0;
   if (has && !grid.isConnected) {
@@ -478,11 +501,9 @@ function syncComposer() {
     fanIn();
   }
   const multi = items.length > 1;
-  if (multi && setAll.hidden) {
-    setAll.hidden = false;
-    if (!reduced())
-      setAll.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
-  } else if (!multi) setAll.hidden = true;
+  reveal(setAll, multi);
+  reveal(zipAll, multi && mode === "office");
+  zipAll.dataset.tip = t("zipAllTip", { n: items.length });
   const go = items.some(ready);
   sendBtn.disabled = !go;
   sendBtn.classList.toggle("on", go || sendPath.dataset.sent === "1");
@@ -588,7 +609,7 @@ function addFiles(files: File[], via = "pick") {
       id,
       file,
       src,
-      target: defaultTarget(src),
+      target: startTarget(src),
       thumb: null,
       el,
       pill,
@@ -639,7 +660,10 @@ function toggleMenu(forId: number | "all", anchor: HTMLButtonElement) {
     onPick: target => {
       const [c, f] = split(target);
       const ok = list.filter(i => can(i.src, c, f) === true);
-      for (const i of ok) i.target = target;
+      for (const i of ok) {
+        i.target = target;
+        i.picked = true;
+      }
       log("target.set", {
         to: target,
         files: list.length,
@@ -667,11 +691,37 @@ function send() {
   const go = items.filter(ready);
   if (!go.length) return;
   log("convert.queue", { count: go.length, skipped: items.length - go.length });
+  enqueue(go, go.map(makeJob));
+}
+
+function zipTogether() {
+  if (items.length < 2) return;
+  const all = [...items];
+  const files = all.map(i => i.file);
+  log("convert.pack", { count: files.length });
+  // local date, sorted by year first so the archives line up in a folder
+  const d = new Date();
+  const date = [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+    .map(n => String(n).padStart(2, "0"))
+    .join("-");
+  const job = makeJob({
+    // the row grows out of the first file
+    id: all[0].id,
+    file: new File(files, `${t("zipName", { date })}.zip`),
+    pack: files,
+    src: { cat: "archive", fmt: "ZIP" },
+    target: "archive:ZIP",
+    thumb: null,
+  });
+  enqueue(all, [job]);
+  for (const it of all) if (it.thumb) URL.revokeObjectURL(it.thumb);
+}
+
+function enqueue(go: Item[], fresh: Job[]) {
   menu?.close();
   const from = rects(grid, "data-fid");
   const prevRows = rects(rowsEl, "data-jid");
   for (const it of go) items.splice(items.indexOf(it), 1);
-  const fresh = go.map(makeJob);
   jobs.unshift(...fresh);
   const first = rowsEl.firstElementChild;
   for (const j of fresh) rowsEl.insertBefore(j.el, first);
@@ -837,7 +887,11 @@ function rowParts(j: { id: number; file: File; src: Src }) {
   };
 }
 
-function makeJob(it: Item): Job {
+function makeJob(
+  it: Pick<Item, "id" | "file" | "src" | "target" | "thumb"> & {
+    pack?: File[];
+  }
+): Job {
   const ui = rowParts(it);
   const el = h(
     "div",
@@ -854,12 +908,13 @@ function makeJob(it: Item): Job {
   const j: Job = {
     id: it.id,
     file: it.file,
+    pack: it.pack,
     src: it.src,
     target: it.target,
     state: "wait",
     p: 0,
     status: null,
-    stem: defaultStem(it.file),
+    stem: defaultStem(it),
     thumb: it.thumb,
     outThumb: null,
     el,
@@ -923,8 +978,10 @@ function makeJob(it: Item): Job {
 const BAD_NAME = /[\\/:*?"<>|\u0000-\u001f]/g;
 const SUFFIX = "_converted";
 
-const defaultStem = (f: File) =>
-  baseName(f.name).replace(/_converted$/, "") + SUFFIX;
+const defaultStem = (j: { file: File; pack?: File[] }) =>
+  j.pack
+    ? baseName(j.file.name)
+    : baseName(j.file.name).replace(/_converted$/, "") + SUFFIX;
 
 function extFor(j: Job) {
   const n = j.out?.name;
@@ -998,9 +1055,8 @@ function rename(j: Job) {
     closed = true;
     if (keep) {
       const v = input.value.replace(BAD_NAME, "").trim();
-      const next = v || defaultStem(j.file);
-      if (next !== j.stem)
-        log("rename", { custom: next !== defaultStem(j.file) });
+      const next = v || defaultStem(j);
+      if (next !== j.stem) log("rename", { custom: next !== defaultStem(j) });
       j.stem = next;
     }
     wrap.replaceWith(j.ui.name);
@@ -1019,13 +1075,13 @@ function rename(j: Job) {
   input.addEventListener("blur", () => finish(true));
 }
 
+const COUNT = { pages: "pages", sheets: "sheets", files: "nFiles" } as const;
+
 function outMeta(j: Job) {
   const o = j.out!;
   const [, fmt] = split(j.target);
   const parts = [
-    o.count
-      ? `ZIP · ${t(o.countKind === "sheets" ? "sheets" : "pages", { n: o.count })}`
-      : fmt,
+    o.count ? `ZIP · ${t(COUNT[o.countKind || "pages"], { n: o.count })}` : fmt,
     fmtSize(o.blob.size),
   ];
   return parts.join(" · ");
@@ -1037,7 +1093,8 @@ function syncRow(j: Job) {
   const done = j.state === "done";
   const on = sel.has(j.id);
   fitName(j);
-  let meta = `${j.src.fmt} → ${fmt} · ${fmtSize(j.file.size)}`;
+  const from = j.pack ? t("nFiles", { n: j.pack.length }) : j.src.fmt;
+  let meta = `${from} → ${fmt} · ${fmtSize(j.file.size)}`;
   if (j.state === "wait") meta += ` · ${t("waiting")}`;
   if (j.state === "run" && j.status) meta = t(j.status);
   if (done) meta = outMeta(j) + (j.saved ? ` · ${t("savedShort")}` : "");
@@ -1048,7 +1105,7 @@ function syncRow(j: Job) {
   ui.pct.textContent = `${Math.round(j.p * 100)}%`;
   ui.saveBtn.hidden = !done;
   ui.retryBtn.hidden = j.state !== "fail";
-  ui.fmtBtn.hidden = j.state !== "fail";
+  ui.fmtBtn.hidden = j.state !== "fail" || !!j.pack;
   ui.fmtBtn.className = `pill hv press mono c-${cat}${ui.fmtBtn.classList.contains("open") ? " open" : ""}`;
   (ui.fmtBtn.firstElementChild as HTMLElement).textContent = fmt;
   ui.fmtBtn.setAttribute(
@@ -1389,20 +1446,26 @@ async function run(j: Job) {
   });
   syncRow(j);
   try {
-    j.out = await convert(j.file, j.src, j.target, {
-      signal: j.ctrl.signal,
-      trace: j.trace,
-      progress: p => {
-        j.p = Math.max(j.p, Math.min(1, p));
-        j.ui.pct.textContent = `${Math.round(j.p * 100)}%`;
-        j.ui.line.style.transform = `scaleX(${j.p.toFixed(3)})`;
+    j.out = await convert(
+      j.file,
+      j.src,
+      j.target,
+      {
+        signal: j.ctrl.signal,
+        trace: j.trace,
+        progress: p => {
+          j.p = Math.max(j.p, Math.min(1, p));
+          j.ui.pct.textContent = `${Math.round(j.p * 100)}%`;
+          j.ui.line.style.transform = `scaleX(${j.p.toFixed(3)})`;
+        },
+        status: k => {
+          if (k) log("convert.step", { trace: j.trace, step: k, ms: ms() });
+          j.status = k;
+          syncRow(j);
+        },
       },
-      status: k => {
-        if (k) log("convert.step", { trace: j.trace, step: k, ms: ms() });
-        j.status = k;
-        syncRow(j);
-      },
-    });
+      j.pack
+    );
     log("convert.done", {
       trace: j.trace,
       ms: ms(),
@@ -1463,7 +1526,7 @@ function showOverlay(e: DragEvent) {
   const cats = [...new Set(list.map(i => mimeCat(i.type)))].slice(0, 3);
   while (cats.length < 3)
     cats.push(
-      (["image", "doc", "video", "audio"] as Cat[]).find(
+      [...fanCats(), "video" as Cat, "image" as Cat].find(
         c => !cats.includes(c)
       )!
     );
@@ -1621,6 +1684,10 @@ function syncText() {
   addLabel.setAttribute("aria-label", t("addFiles"));
 
   setAllText.textContent = t("setAll");
+  zipAllText.textContent = t("zipAll");
+  zipAll.setAttribute("aria-label", t("zipAll"));
+  zipAll.dataset.tip = t("zipAllTip", { n: items.length });
+  syncMode();
   sendBtn.setAttribute("aria-label", t("convert"));
   syncLang();
   syncTheme();
@@ -1638,6 +1705,18 @@ onLang(() => {
   syncText();
   for (const el of [title, empty, toolbar, tray.querySelector(".tray-head")])
     pulse(el);
+});
+
+onMode(() => {
+  menu?.close();
+  syncMode();
+  fanCats().forEach((c, i) => fanGlyphs[i].set(c));
+  for (const it of items) {
+    if (it.picked) continue;
+    it.target = startTarget(it.src);
+    syncPill(it);
+  }
+  syncComposer();
 });
 
 export function mount(root: HTMLElement) {

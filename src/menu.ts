@@ -1,5 +1,7 @@
 import { CATS, can, note, type Cat, type Src, type Target } from "./formats";
 import { t, type Key } from "./i18n";
+import { log } from "./log";
+import { groups, type Group } from "./mode";
 import { ACCEL, DECEL, glyph, h, icon, reduced, zoomOf } from "./ui";
 
 export type MenuItem = { src: Src; target: Target; name: string };
@@ -82,6 +84,7 @@ export function openMenu(o: Opts) {
   panel.style.transformOrigin = alignRight ? `${MENU_W - 24}px 0` : "24px 0";
   o.host.append(wrap);
 
+  let cats: Group[] = groups();
   let open: Cat | null = null;
   let sub: HTMLElement | null = null;
   let closing = false;
@@ -127,11 +130,11 @@ export function openMenu(o: Opts) {
   };
 
   const subMenu = (cat: Cat) => {
-    const c = CATS.find(c => c.id === cat)!;
+    const c = cats.find(c => c.id === cat)!;
     return c.formats.map(f => fmtRow(cat, f));
   };
 
-  const catRow = (cat: (typeof CATS)[number]) => {
+  const catRow = (cat: Group) => {
     const okN = cat.formats.filter(f => okFor(cat.id, f)).length;
     let reason = "";
     if (!okN) {
@@ -173,7 +176,40 @@ export function openMenu(o: Opts) {
 
   const browse = () => {
     rows.clear();
-    list.replaceChildren(...CATS.map(catRow));
+    list.replaceChildren(...cats.map(catRow));
+    if (cats !== CATS) list.append(moreRow());
+  };
+
+  // office mode keeps the list short; this opens the full one just for now
+  const moreRow = () =>
+    h(
+      "button",
+      { class: "cat more hv", role: "menuitem", onclick: showMore },
+      h("span", { class: "cat-glyph" }, icon("plus", 16, 2)),
+      h(
+        "span",
+        { class: "cat-text" },
+        h("span", { class: "cat-name" }, t("moreFormats"))
+      )
+    );
+
+  const showMore = () => {
+    log("menu.more");
+    closeSub();
+    cats = CATS;
+    browse();
+    fit();
+    if (!reduced())
+      [...list.children].forEach((el, i) =>
+        el.animate(
+          [
+            { opacity: 0, transform: "translateY(8px)" },
+            { opacity: 1, transform: "none" },
+          ],
+          { duration: 280, delay: i * 25, easing: DECEL, fill: "backwards" }
+        )
+      );
+    focusFirst(list);
   };
 
   const results = (q: string) => {
@@ -436,15 +472,15 @@ export function openMenu(o: Opts) {
     setTimeout(() => wrap.remove(), 130);
   }
 
-  browse();
-
   // not enough room below the anchor: open upwards when there's more space there,
-  // and let the list scroll if it still doesn't fit
-  const below = window.innerHeight - a.bottom - 24;
-  const above = a.top - 16;
-  const ph = panel.offsetHeight * z;
-  if (ph > below) {
-    const up = above > below;
+  // and let the list scroll if it still doesn't fit. Growing later keeps the side
+  let up: boolean | null = null;
+  const fit = () => {
+    list.style.maxHeight = list.style.overflowY = "";
+    const below = window.innerHeight - a.bottom - 24;
+    const above = a.top - 16;
+    const ph = panel.offsetHeight * z;
+    up ??= ph > below && above > below;
     if (up) {
       wrap.style.top = "auto";
       wrap.style.bottom = `${o.host.offsetHeight - (a.top - host.top) / z + 8}px`;
@@ -457,7 +493,10 @@ export function openMenu(o: Opts) {
       list.style.maxHeight = `${(room - (ph - list.offsetHeight * z)) / z}px`;
       list.style.overflowY = "auto";
     }
-  }
+  };
+
+  browse();
+  fit();
   panel.style.animation = `pop .3s ${DECEL}`;
   if (matchMedia("(pointer: fine)").matches)
     input.focus({ preventScroll: true });

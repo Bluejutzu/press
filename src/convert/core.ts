@@ -9,7 +9,7 @@ export type Out = {
   fmt: string;
   // set when several outputs were bundled into one zip
   count?: number;
-  countKind?: "pages" | "sheets";
+  countKind?: "pages" | "sheets" | "files";
 };
 
 export type Ctx = {
