@@ -14,6 +14,14 @@ import { errInfo, ext, log, trace } from "./log";
 import { openMenu } from "./menu";
 import { mode, onMode, startTarget } from "./mode";
 import {
+  closePreview,
+  onPreviewToast,
+  openPreview,
+  peekable,
+  refreshPreview,
+  type PvItem,
+} from "./preview";
+import {
   canAsk,
   save,
   storeDest,
@@ -23,6 +31,7 @@ import {
 } from "./save";
 import { modeSwitch, syncMode } from "./switch";
 import { thumbFor } from "./thumbs";
+import { swipeRow } from "./touch";
 import {
   ACCEL,
   ARROW,
@@ -35,6 +44,7 @@ import {
   glyph,
   h,
   icon,
+  layer,
   leave,
   pulse,
   rects,
@@ -55,6 +65,7 @@ type Item = {
   pill: HTMLButtonElement;
   why: HTMLElement;
   remove: HTMLButtonElement;
+  eye: HTMLButtonElement;
 };
 
 type Job = {
@@ -543,7 +554,61 @@ function syncPill(it: Item) {
     "aria-label",
     t("pickLabel", { name: it.file.name, fmt })
   );
+  it.eye.setAttribute("aria-label", t("peek", { name: it.file.name }));
+  it.eye.dataset.tip = t("peekTip");
   it.remove.setAttribute("aria-label", t("remove", { name: it.file.name }));
+}
+
+function eyeBtn() {
+  return h(
+    "button",
+    { class: "icon-btn md hv press eye" },
+    icon("eye", 17, 1.8)
+  ) as HTMLButtonElement;
+}
+
+// ---------- previews ----------
+
+const original = (f: File, src: Src): PvItem["before"] => ({
+  name: f.name,
+  src,
+  size: f.size,
+  changed: f.lastModified,
+  load: async () => f,
+});
+
+function peekItem(id: number) {
+  openPreview(
+    () =>
+      items.map(i => ({ key: String(i.id), before: original(i.file, i.src) })),
+    String(id),
+    items.find(i => i.id === id)?.el.querySelector(".th")
+  );
+}
+
+function jobPreview(j: Job): PvItem {
+  const [cat, fmt] = split(j.target);
+  const o = j.state === "done" ? j.out : undefined;
+  return {
+    key: String(j.id),
+    // the stand-in for files zipped together isn't a file anyone could open
+    before: j.pack ? undefined : original(j.file, j.src),
+    after: o && {
+      name: outName(j),
+      src: o.count ? { cat: "archive", fmt: "ZIP" } : { cat, fmt },
+      size: o.blob.size,
+      load: async () => o.blob,
+      save: () => saveJobs([j]),
+    },
+  };
+}
+
+function peekJob(j: Job) {
+  openPreview(
+    () => jobs.map(jobPreview).filter(p => p.before || p.after),
+    String(j.id),
+    j.ui.th
+  );
 }
 
 function addFiles(files: File[], via = "pick") {
@@ -570,6 +635,7 @@ function addFiles(files: File[], via = "pick") {
       icon("x", 14)
     ) as HTMLButtonElement;
     const why = h("span", { class: "chip-why" });
+    const eye = eyeBtn();
     const pill = h(
       "button",
       { class: "pill", "aria-haspopup": "menu", "aria-expanded": "false" },
@@ -602,9 +668,20 @@ function addFiles(files: File[], via = "pick") {
         h("span", { class: "chip-ext mono" }, src.fmt),
         h("span", { class: "chip-arrow" }, icon("arrow", 13, 2)),
         pill,
-        why
+        why,
+        eye
       )
     );
+    peekable(el, th, eye, () => peekItem(id));
+    swipeRow(el, () => ({
+      left: {
+        icon: "trash",
+        label: t("swipeRemove"),
+        kind: "bad",
+        leaves: true,
+        run: () => void removeItem(id, true),
+      },
+    }));
     const it: Item = {
       id,
       file,
@@ -615,6 +692,7 @@ function addFiles(files: File[], via = "pick") {
       pill,
       why,
       remove,
+      eye,
     };
     items.push(it);
     syncPill(it);
@@ -629,15 +707,58 @@ function addFiles(files: File[], via = "pick") {
   syncComposer();
 }
 
-async function removeItem(id: number) {
+// a swipe is easily done by accident, so for a while it can be taken back.
+// `drop` runs once that time is over
+function undoable(name: string, restore: () => void, drop: () => void) {
+  const timer = window.setTimeout(drop, 7500);
+  toast(t("removed", { name }), false, {
+    label: t("undo"),
+    icon: "trash",
+    run: () => {
+      clearTimeout(timer);
+      restore();
+    },
+  });
+}
+
+// back to how it was before leave() and the swipe
+function revive(el: HTMLElement) {
+  el.style.animation = el.style.pointerEvents = el.style.translate = "";
+  if (!reduced())
+    el.animate(
+      [
+        { opacity: 0, translate: "-40px 0" },
+        { opacity: 1, translate: "0 0" },
+      ],
+      { duration: 360, easing: DECEL }
+    );
+}
+
+async function removeItem(id: number, undo = false) {
   const it = items.find(i => i.id === id);
   if (!it) return;
+  const at = items.indexOf(it);
   log("files.remove", { fmt: it.src.fmt });
   if (menu?.for === id || menu?.for === "all") menu.close();
   items.splice(items.indexOf(it), 1);
   await leave(it.el, "chipout", 180);
   const prev = rects(grid, "data-fid");
-  if (it.thumb) URL.revokeObjectURL(it.thumb);
+  const drop = () => it.thumb && URL.revokeObjectURL(it.thumb);
+  if (undo)
+    undoable(
+      it.file.name,
+      () => {
+        const was = rects(grid, "data-fid");
+        items.splice(at, 0, it);
+        syncComposer();
+        grid.insertBefore(it.el, grid.children[at] ?? null);
+        syncPill(it);
+        flip(grid, "data-fid", was);
+        revive(it.el);
+      },
+      drop
+    );
+  else drop();
   syncComposer();
   flip(grid, "data-fid", prev);
 }
@@ -870,7 +991,8 @@ function rowParts(j: { id: number; file: File; src: Src }) {
     h("span"),
     h("span", { class: "chev" }, icon("down", 12, 2.4))
   ) as HTMLButtonElement;
-  const line = h("div", { class: "line", "aria-hidden": "true" });
+  const eye = eyeBtn();
+  const line = h("div", { class: "row-line", "aria-hidden": "true" });
   return {
     cb,
     cbPath,
@@ -883,6 +1005,7 @@ function rowParts(j: { id: number; file: File; src: Src }) {
     saveBtn,
     fmtBtn,
     retryBtn,
+    eye,
     line,
   };
 }
@@ -900,6 +1023,7 @@ function makeJob(
     ui.th,
     h("div", { class: "row-text" }, ui.name, ui.meta),
     ui.pct,
+    ui.eye,
     ui.saveBtn,
     ui.fmtBtn,
     ui.retryBtn,
@@ -921,6 +1045,25 @@ function makeJob(
     ui,
   };
   ui.name.addEventListener("click", () => rename(j));
+  swipeRow(el, () => ({
+    left: {
+      icon: "trash",
+      label: t("swipeRemove"),
+      kind: "bad",
+      leaves: true,
+      run: () => void removeJobs([j.id], true),
+    },
+    right:
+      j.state === "done"
+        ? {
+            icon: "save",
+            label: t("swipeSave"),
+            kind: "good",
+            run: () => void saveJobs([j]),
+          }
+        : undefined,
+  }));
+  peekable(el, ui.th, ui.eye, () => peekJob(j));
   nameFit.observe(ui.name.parentElement!);
   if (it.thumb) setThumb(ui.th, it.thumb);
   ui.cb.addEventListener("click", () => {
@@ -1114,6 +1257,10 @@ function syncRow(j: Job) {
   );
   ui.saveBtn.setAttribute("aria-label", t("save", { name: outName(j) }));
   ui.retryBtn.setAttribute("aria-label", t("retry"));
+  // files zipped together only have something to show once they are packed
+  ui.eye.hidden = !!j.pack && !done;
+  ui.eye.setAttribute("aria-label", t("peek", { name: outName(j) }));
+  ui.eye.dataset.tip = t("peekTip");
   ui.cb.setAttribute("aria-checked", String(on));
   ui.cb.setAttribute("aria-label", t("select", { name: outName(j) }));
   ui.cb.classList.toggle("on", on);
@@ -1291,8 +1438,9 @@ async function remember(list: Job[], placed: Placed[]) {
   await record(entries);
 }
 
-async function removeJobs(ids: number[]) {
+async function removeJobs(ids: number[], undo = false) {
   const gone = jobs.filter(j => ids.includes(j.id));
+  const at = jobs.indexOf(gone[0]);
   log("rows.remove", {
     count: gone.length,
     running: gone.filter(j => j.state === "run").length,
@@ -1304,10 +1452,35 @@ async function removeJobs(ids: number[]) {
   }
   syncHead();
   await Promise.all(gone.map(j => leave(j.el, "rowout", 200)));
-  for (const j of gone) {
-    if (j.thumb) URL.revokeObjectURL(j.thumb);
-    if (j.outThumb) URL.revokeObjectURL(j.outThumb);
-  }
+  const drop = () => {
+    for (const j of gone) {
+      if (j.thumb) URL.revokeObjectURL(j.thumb);
+      if (j.outThumb) URL.revokeObjectURL(j.outThumb);
+    }
+  };
+  // only ever one row at a time, from a swipe
+  if (undo && gone[0])
+    undoable(
+      outName(gone[0]),
+      () => {
+        const j = gone[0];
+        const was = rects(rowsEl, "data-jid");
+        jobs.splice(at, 0, j);
+        rowsEl.insertBefore(j.el, rowsEl.children[at] ?? null);
+        // it was stopped halfway, so it starts over
+        if (j.state === "run") {
+          j.state = "wait";
+          j.p = 0;
+        }
+        syncRow(j);
+        syncTray();
+        flip(rowsEl, "data-jid", was);
+        revive(j.el);
+        pump();
+      },
+      drop
+    );
+  else drop();
   const prev = rects(rowsEl, "data-jid");
   syncTray();
   flip(rowsEl, "data-jid", prev);
@@ -1478,6 +1651,7 @@ async function run(j: Job) {
     j.p = 1;
     j.status = null;
     syncRow(j);
+    refreshPreview();
     if (!reduced())
       j.ui.saveBtn.animate(
         [
@@ -1522,6 +1696,7 @@ const hasFiles = (e: DragEvent) =>
   !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
 
 function showOverlay(e: DragEvent) {
+  closePreview();
   const list = [...(e.dataTransfer?.items || [])];
   const cats = [...new Set(list.map(i => mimeCat(i.type)))].slice(0, 3);
   while (cats.length < 3)
@@ -1616,6 +1791,7 @@ window.addEventListener("paste", e => {
         )
       : f
   );
+  closePreview();
   addFiles(named, "paste");
 });
 
@@ -1633,7 +1809,7 @@ let toastT = 0;
 function toast(
   msg: string,
   bad = false,
-  action?: { label: string; run: () => void }
+  action?: { label: string; icon?: "trash"; run: () => void }
 ) {
   clearTimeout(toastT);
   toastEl?.remove();
@@ -1643,7 +1819,7 @@ function toast(
       class: `toast${bad ? " bad" : ""}${action ? " act" : ""}`,
       role: "status",
     },
-    icon(bad ? "x" : action ? "save" : "check", 16, 2.4),
+    icon(bad ? "x" : action ? action.icon || "save" : "check", 16, 2.4),
     h("span", {}, msg)
   );
   if (action)
@@ -1661,7 +1837,7 @@ function toast(
       )
     );
   if (!reduced()) el.style.animation = `rise .4s ${DECEL}`;
-  document.body.append(el);
+  layer().append(el);
   toastEl = el;
   toastT = window.setTimeout(
     () => {
@@ -1721,6 +1897,7 @@ onMode(() => {
 
 export function mount(root: HTMLElement) {
   root.append(header, h("main", { class: "main" }, title, comp, tray));
+  onPreviewToast(toast);
   mountDock(file => addFiles([file], "history"));
   syncText();
   syncComposer();

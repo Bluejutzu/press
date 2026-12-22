@@ -168,8 +168,17 @@ input.vh:focus-visible + label {
     border-color 0.2s;
 }
 
-.hv:hover:not(:disabled) {
-  background: var(--hover);
+/* a finger has no hover: the last thing tapped would stay lit */
+@media (hover: hover) {
+  .hv:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+
+@media (hover: none) {
+  .hv:active:not(:disabled) {
+    background: var(--hover);
+  }
 }
 
 .press:active:not(:disabled) {
@@ -588,10 +597,12 @@ label.icon-btn.lg.bordered {
   background: var(--sf);
 }
 
-.th.pic:hover {
-  transform: scale(2.2);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
-  z-index: 4;
+@media (hover: hover) {
+  .th.pic:hover {
+    transform: scale(2.2);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    z-index: 4;
+  }
 }
 
 .chip-text {
@@ -1129,7 +1140,7 @@ button.row-name:hover {
   text-align: right;
 }
 
-.line {
+.row-line {
   position: absolute;
   left: 10px;
   right: 10px;
@@ -1145,7 +1156,7 @@ button.row-name:hover {
     opacity 0.5s;
 }
 
-.line.on {
+.row-line.on {
   opacity: 1;
 }
 
@@ -1926,5 +1937,260 @@ html[data-motion="reduce"] *::after {
 @media (max-width: 420px) {
   .zip-all span {
     display: none;
+  }
+}
+
+/* ---------- fingers ---------- */
+
+.dragging > :is(.mode-thumb, .pv-seg-thumb) {
+  transition: none;
+}
+
+/* what a swiped row uncovers. It hangs off the row's edge and moves in with it */
+.swiping {
+  position: relative;
+  touch-action: none;
+}
+
+.swipe {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  border-radius: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--tx2);
+  background: var(--hover);
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.swipe.l {
+  left: calc(100% + 8px);
+}
+
+.swipe.r {
+  right: calc(100% + 8px);
+  flex-direction: row-reverse;
+}
+
+.swipe svg {
+  transition: transform 0.3s cubic-bezier(0.34, 1.6, 0.5, 1);
+}
+
+.swipe.armed {
+  color: #fff;
+  background: var(--solid);
+}
+
+.swipe.bad.armed {
+  background: #b3261e;
+}
+
+.swipe.armed svg {
+  transform: scale(1.2);
+}
+
+@media (pointer: coarse) {
+  .rows {
+    overflow-x: clip;
+  }
+
+  /* small buttons keep their looks but get a bigger area to hit */
+  .icon-btn:not(.lg),
+  .pill {
+    position: relative;
+  }
+
+  .icon-btn:not(.lg)::after,
+  .pill::after {
+    content: "";
+    position: absolute;
+    inset: -6px -4px;
+  }
+}
+
+/* ---------- sheets ---------- */
+
+.sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 54;
+  background: rgba(20, 20, 19, 0.42);
+  touch-action: none;
+}
+
+.menu-wrap.sheet {
+  position: fixed;
+  z-index: 55;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.sheet .menu {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 22px 12px calc(14px + env(safe-area-inset-bottom));
+  border-width: 1px 0 0;
+  border-radius: 26px 26px 0 0;
+}
+
+.sheet .menu::before,
+.pv::before {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: 9px;
+  left: 50%;
+  width: 34px;
+  height: 4px;
+  margin-left: -17px;
+  border-radius: 2px;
+  background: var(--tx3);
+  opacity: 0.45;
+}
+
+.pv::before {
+  display: none;
+}
+
+.sheet .menu-title {
+  flex: none;
+  padding: 0 6px 10px;
+  font-size: 13px;
+}
+
+.sheet .menu-search {
+  flex: none;
+  height: 44px;
+  border-radius: 14px;
+}
+
+/* anything smaller makes iphones zoom in on the page */
+.sheet .menu-search-input {
+  font-size: 16px;
+}
+
+.sheet .menu-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sheet-cat {
+  margin: 14px 6px 8px;
+  font: 500 12.5px/1 var(--sans);
+  color: var(--tx3);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tiles .fmt {
+  position: relative;
+  min-height: 56px;
+  padding: 9px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 14px;
+  background: var(--sf2);
+}
+
+.tiles .fmt:active:not(:disabled) {
+  background: var(--hover);
+}
+
+.tiles .fmt[aria-checked="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--ac);
+}
+
+.tiles .fmt-ext {
+  width: auto;
+  font-size: 13px;
+}
+
+.tiles .fmt-text {
+  flex: none;
+  width: 100%;
+}
+
+.tiles :is(.fmt-desc, .fmt-hint) {
+  font-size: 11.5px;
+  color: var(--tx3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* a tile has room for one line, and the reason matters more */
+.tiles .fmt-text:has(.fmt-hint) .fmt-desc {
+  display: none;
+}
+
+.tiles .fmt-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.sheet .cat {
+  height: 50px;
+}
+
+.sheet .cat.more {
+  margin-top: 6px;
+}
+
+/* ---------- phone layout ---------- */
+
+@media (max-width: 640px) {
+  /* the tabs get a row of their own, with their names and room for a thumb */
+  .top {
+    grid-template-columns: 1fr auto;
+    gap: 10px 8px;
+    padding: 10px 14px 0;
+  }
+
+  .top .brand span,
+  .top .mode-label {
+    display: block;
+  }
+
+  .top .top-end {
+    grid-area: 1 / 2;
+  }
+
+  .top .mode-switch {
+    grid-area: 2 / 1 / auto / span 2;
+    justify-self: stretch;
+  }
+
+  .top .mode-option {
+    height: 40px;
+  }
+
+  .tray-head {
+    padding: 0 0 0 4px;
+  }
+
+  .tray-head .ghost.sm {
+    padding: 0 7px;
+  }
+
+  .head-state {
+    gap: 5px;
   }
 }

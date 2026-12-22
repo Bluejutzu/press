@@ -13,7 +13,9 @@ import {
 import { encode } from "./image";
 import { openPdf, pdfBlocks, renderPage } from "./pdf";
 
-export async function readDoc(ctx: Ctx): Promise<Block[]> {
+export async function readDoc(
+  ctx: Pick<Ctx, "file" | "src" | "progress">
+): Promise<Block[]> {
   const { file, src } = ctx;
   const r = await import("./read");
   switch (src.fmt) {

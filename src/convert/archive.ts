@@ -1,5 +1,6 @@
 import { gunzipSync, unzipSync, zipSync } from "fflate";
 
+import type { Src } from "../formats";
 import { PressError, bytes, checkAbort, out, type Ctx, type Out } from "./core";
 
 const enc = new TextEncoder();
@@ -89,7 +90,9 @@ function writeTar(files: Record<string, Uint8Array>) {
   return outp;
 }
 
-async function entries(ctx: Ctx): Promise<Record<string, Uint8Array>> {
+async function entries(
+  ctx: Pick<Ctx, "file" | "src">
+): Promise<Record<string, Uint8Array>> {
   const b = await bytes(ctx.file);
   switch (ctx.src.fmt) {
     case "ZIP": {
@@ -109,6 +112,33 @@ async function entries(ctx: Ctx): Promise<Record<string, Uint8Array>> {
     }
   }
   throw new PressError("errRead");
+}
+
+// what's inside, unpacking a file only once someone asks for it
+export async function listArchive(file: File, src: Src) {
+  if (src.fmt !== "ZIP")
+    return Object.entries(await entries({ file, src })).map(([name, data]) => ({
+      name,
+      size: data.length,
+      load: async () => new Blob([data as BlobPart]),
+    }));
+  const b = await bytes(file);
+  const found: { name: string; size: number; load(): Promise<Blob> }[] = [];
+  unzipSync(b, {
+    filter: f => {
+      if (!f.name.endsWith("/"))
+        found.push({
+          name: f.name,
+          size: f.originalSize,
+          load: async () => {
+            const got = unzipSync(b, { filter: g => g.name === f.name });
+            return new Blob([got[f.name] as BlobPart]);
+          },
+        });
+      return false;
+    },
+  });
+  return found;
 }
 
 // many files into one zip, untouched. Twins get a number so none is lost

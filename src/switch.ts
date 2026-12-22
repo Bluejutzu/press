@@ -1,6 +1,7 @@
 import { t, type Key } from "./i18n";
 import { log } from "./log";
 import { MODES, mode, setMode, type Mode } from "./mode";
+import { slideSwitch } from "./touch";
 import { h, s } from "./ui";
 
 function art(name: string, ...children: Element[]) {
@@ -97,6 +98,12 @@ export const modeSwitch = h(
   { class: "mode-switch", role: "radiogroup" },
   h("span", { class: "mode-thumb", "aria-hidden": "true" }),
   ...MODES.map(m => tabs[m])
+);
+
+slideSwitch(
+  modeSwitch,
+  () => MODES.length,
+  at => choose(MODES[at])
 );
 
 modeSwitch.addEventListener("keydown", e => {
