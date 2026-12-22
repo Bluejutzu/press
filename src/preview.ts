@@ -358,9 +358,7 @@ async function show(dir = 0, far = 28) {
   noteEl.textContent = next.note || "";
   copyBtn.hidden = !next.copy;
   if (next.copy) copyBtn.setAttribute("aria-label", next.copy.label);
-  // html is left out on purpose: in its own tab a page could run its scripts
-  tabBtn.hidden =
-    !["pdf", "image", "media"].includes(id) || s.src.fmt === "SVG";
+  tabBtn.hidden = !next.tab;
   syncWrap();
   next.start?.();
   // swapping between before and after stays still, so differences stand out

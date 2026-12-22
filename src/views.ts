@@ -32,6 +32,9 @@ export type View = {
   note?: string;
   copy?: { label: string; run(): Promise<void> };
   wraps?: boolean;
+  // the browser can show the file by itself, so a tab of its own works too.
+  // never for svg and html: opened like that, a page could run its scripts
+  tab?: boolean;
   cam?: () => Cam;
   // runs once the element is on the page
   start?(): void;
@@ -335,6 +338,7 @@ async function imageView(i: Input, start?: Cam): Promise<View> {
     el,
     // a vector has no real size
     facts: svg ? [] : [`${num(w)} × ${num(ht)}`],
+    tab: NATIVE.has(i.src.fmt),
     copy: {
       label: t("copyImage"),
       // browsers only take png on the clipboard, and want the promise right away
@@ -419,6 +423,7 @@ async function pdfView(i: Input): Promise<View> {
     facts: [
       t(doc.numPages === 1 ? "page1" : "pages", { n: num(doc.numPages) }),
     ],
+    tab: true,
     start: () => el.childNodes.forEach(p => eye.observe(p as Element)),
     dispose() {
       gone = true;
@@ -469,10 +474,16 @@ async function mediaView(i: Input): Promise<View> {
   if (Number.isFinite(m.duration)) facts.push(clock(m.duration));
   if (m instanceof HTMLVideoElement && m.videoWidth)
     facts.unshift(`${num(m.videoWidth)} × ${num(m.videoHeight)}`);
-  if (video) return { el: h("div", { class: "pv-video" }, m), facts, dispose };
+  if (video)
+    return {
+      el: h("div", { class: "pv-video" }, m),
+      facts,
+      tab: true,
+      dispose,
+    };
   const none = noneView(i.src, "");
   none.el.lastChild!.replaceWith(m);
-  return { el: none.el, facts, dispose };
+  return { el: none.el, facts, tab: true, dispose };
 }
 
 // ---- text and code
