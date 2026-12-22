@@ -290,6 +290,7 @@ function syncMotion() {
   motionBtn.setAttribute("aria-label", t(r ? "motionOn" : "motionOff"));
 }
 
+const tagline = h("small");
 const header = h(
   "header",
   { class: "top" },
@@ -311,7 +312,7 @@ const header = h(
       },
       s("path", { d: "M5 9h13l-3.5-3.5M19 15H6l3.5 3.5" })
     ),
-    h("span", {}, "Press")
+    h("span", {}, "Press ", tagline)
   ),
   modeSwitch,
   h("div", { class: "top-end" }, langGroup, motionBtn, themeBtn)
@@ -1852,6 +1853,7 @@ function toast(
 
 function syncText() {
   document.title = "Press";
+  tagline.textContent = t("tagline");
   setTitle(t("title"));
   syncMotion();
   emptyText.textContent = t("dropOr");

@@ -235,6 +235,17 @@ input.vh:focus-visible + label {
   transition: color 0.4s;
 }
 
+.brand svg {
+  flex: none;
+}
+
+.brand small {
+  font: 500 min(14.5px, 3.3vw) / 1 var(--sans);
+  letter-spacing: -0.01em;
+  color: var(--tx2);
+  white-space: nowrap;
+}
+
 .top-end {
   justify-self: end;
   display: flex;

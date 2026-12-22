@@ -1,6 +1,7 @@
 export type Lang = "de" | "en";
 
 const en = {
+  tagline: "- a file converter",
   title: "What should these become?",
   dropOr: "Drop files anywhere, or",
   choose: "choose files",
@@ -255,6 +256,7 @@ const en = {
 export type Key = keyof typeof en;
 
 const de: Record<Key, string> = {
+  tagline: "- ein dateikonverter",
   title: "Was soll daraus werden?",
   dropOr: "Dateien irgendwo ablegen oder",
   choose: "Dateien auswählen",
