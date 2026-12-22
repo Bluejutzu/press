@@ -1,6 +1,9 @@
 import { CATS, can, note, type Cat, type Src, type Target } from "./formats";
 import { t, type Key } from "./i18n";
-import { ACCEL, DECEL, glyph, h, icon, reduced, zoomOf } from "./ui";
+import { log } from "./log";
+import { groups, type Group } from "./mode";
+import { pushDown } from "./touch";
+import { ACCEL, DECEL, glyph, h, icon, phone, reduced, zoomOf } from "./ui";
 
 export type MenuItem = { src: Src; target: Target; name: string };
 
@@ -29,6 +32,8 @@ function inTri(p: Pt, a: Pt, b: Pt, c: Pt) {
 
 export function openMenu(o: Opts) {
   const { items } = o;
+  // on phones it comes up from the bottom with every format one tap away
+  const sheet = phone.matches;
   const one = items.length === 1 ? items[0] : null;
   const host = o.host.getBoundingClientRect();
   const a = o.anchor.getBoundingClientRect();
@@ -76,12 +81,30 @@ export function openMenu(o: Opts) {
   );
   const list = h("div", { class: "menu-list" });
   const panel = h("div", { class: "menu", role: "menu" }, title, search, list);
-  const wrap = h("div", { class: "menu-wrap" }, panel);
-  wrap.style.left = `${x}px`;
-  wrap.style.top = `${y}px`;
-  panel.style.transformOrigin = alignRight ? `${MENU_W - 24}px 0` : "24px 0";
-  o.host.append(wrap);
+  const wrap = h("div", { class: `menu-wrap${sheet ? " sheet" : ""}` }, panel);
+  const scrim = h("div", { class: "sheet-scrim" });
+  // the keyboard covers the bottom of the page, so the sheet sits on top of it
+  const view = window.visualViewport;
+  const lift = () => {
+    if (!view) return;
+    const gap = window.innerHeight - view.height - view.offsetTop;
+    wrap.style.bottom = `${Math.max(0, gap)}px`;
+    panel.style.maxHeight = `${view.height * 0.88}px`;
+  };
+  if (sheet) {
+    document.body.append(scrim, wrap);
+    pushDown(panel, scrim, () => close());
+    lift();
+    view?.addEventListener("resize", lift);
+    view?.addEventListener("scroll", lift);
+  } else {
+    wrap.style.left = `${x}px`;
+    wrap.style.top = `${y}px`;
+    panel.style.transformOrigin = alignRight ? `${MENU_W - 24}px 0` : "24px 0";
+    o.host.append(wrap);
+  }
 
+  let cats: Group[] = groups();
   let open: Cat | null = null;
   let sub: HTMLElement | null = null;
   let closing = false;
@@ -127,11 +150,11 @@ export function openMenu(o: Opts) {
   };
 
   const subMenu = (cat: Cat) => {
-    const c = CATS.find(c => c.id === cat)!;
+    const c = cats.find(c => c.id === cat)!;
     return c.formats.map(f => fmtRow(cat, f));
   };
 
-  const catRow = (cat: (typeof CATS)[number]) => {
+  const catRow = (cat: Group) => {
     const okN = cat.formats.filter(f => okFor(cat.id, f)).length;
     let reason = "";
     if (!okN) {
@@ -173,7 +196,54 @@ export function openMenu(o: Opts) {
 
   const browse = () => {
     rows.clear();
-    list.replaceChildren(...CATS.map(catRow));
+    if (sheet) {
+      // what can't be done goes to the end, as one line with the reason
+      const works = cats.filter(c => c.formats.some(f => okFor(c.id, f)));
+      list.replaceChildren(
+        ...works.map(c =>
+          h(
+            "section",
+            {},
+            h("h3", { class: "sheet-cat" }, t(`cat_${c.id}` as Key)),
+            h("div", { class: "tiles" }, ...c.formats.map(f => fmtRow(c.id, f)))
+          )
+        ),
+        ...cats.filter(c => !works.includes(c)).map(catRow)
+      );
+    } else list.replaceChildren(...cats.map(catRow));
+    if (cats !== CATS) list.append(moreRow());
+  };
+
+  // office mode keeps the list short; this opens the full one just for now
+  const moreRow = () =>
+    h(
+      "button",
+      { class: "cat more hv", role: "menuitem", onclick: showMore },
+      h("span", { class: "cat-glyph" }, icon("plus", 16, 2)),
+      h(
+        "span",
+        { class: "cat-text" },
+        h("span", { class: "cat-name" }, t("moreFormats"))
+      )
+    );
+
+  const showMore = () => {
+    log("menu.more");
+    closeSub();
+    cats = CATS;
+    browse();
+    fit();
+    if (!reduced())
+      [...list.children].forEach((el, i) =>
+        el.animate(
+          [
+            { opacity: 0, transform: "translateY(8px)" },
+            { opacity: 1, transform: "none" },
+          ],
+          { duration: 280, delay: i * 25, easing: DECEL, fill: "backwards" }
+        )
+      );
+    focusFirst(list);
   };
 
   const results = (q: string) => {
@@ -421,30 +491,52 @@ export function openMenu(o: Opts) {
     if (!wrap.contains(t) && !o.anchor.contains(t)) close();
   };
   document.addEventListener("pointerdown", outside, true);
-  window.addEventListener("resize", () => close(), { once: true });
+  // a keyboard sliding in can count as a resize too, but never changes the width
+  const width = window.innerWidth;
+  const resized = () => {
+    if (!sheet || window.innerWidth !== width) close();
+  };
+  window.addEventListener("resize", resized);
 
   function close() {
     if (closing) return;
     closing = true;
     clearTimeout(hoverT);
     document.removeEventListener("pointerdown", outside, true);
+    window.removeEventListener("resize", resized);
+    view?.removeEventListener("resize", lift);
+    view?.removeEventListener("scroll", lift);
     o.onClose();
-    if (reduced()) return wrap.remove();
+    if (reduced()) {
+      scrim.remove();
+      return wrap.remove();
+    }
+    if (sheet) {
+      wrap.style.pointerEvents = scrim.style.pointerEvents = "none";
+      const opts = { duration: 200, easing: ACCEL, fill: "forwards" } as const;
+      scrim.animate([{}, { opacity: 0 }], opts);
+      panel.animate([{}, { translate: "0 105%" }], opts).onfinish = () => {
+        scrim.remove();
+        wrap.remove();
+      };
+      return;
+    }
     panel.style.animation = `popout .13s ${ACCEL} forwards`;
     if (sub) sub.style.animation = `popout .1s ${ACCEL} forwards`;
     wrap.style.pointerEvents = "none";
     setTimeout(() => wrap.remove(), 130);
   }
 
-  browse();
-
   // not enough room below the anchor: open upwards when there's more space there,
-  // and let the list scroll if it still doesn't fit
-  const below = window.innerHeight - a.bottom - 24;
-  const above = a.top - 16;
-  const ph = panel.offsetHeight * z;
-  if (ph > below) {
-    const up = above > below;
+  // and let the list scroll if it still doesn't fit. Growing later keeps the side
+  let up: boolean | null = null;
+  const fit = () => {
+    if (sheet) return;
+    list.style.maxHeight = list.style.overflowY = "";
+    const below = window.innerHeight - a.bottom - 24;
+    const above = a.top - 16;
+    const ph = panel.offsetHeight * z;
+    up ??= ph > below && above > below;
     if (up) {
       wrap.style.top = "auto";
       wrap.style.bottom = `${o.host.offsetHeight - (a.top - host.top) / z + 8}px`;
@@ -457,8 +549,19 @@ export function openMenu(o: Opts) {
       list.style.maxHeight = `${(room - (ph - list.offsetHeight * z)) / z}px`;
       list.style.overflowY = "auto";
     }
-  }
-  panel.style.animation = `pop .3s ${DECEL}`;
+  };
+
+  browse();
+  fit();
+  if (sheet) {
+    if (!reduced()) {
+      scrim.animate([{ opacity: 0 }, {}], { duration: 250 });
+      panel.animate([{ translate: "0 100%" }, { translate: "0 0" }], {
+        duration: 420,
+        easing: DECEL,
+      });
+    }
+  } else panel.style.animation = `pop .3s ${DECEL}`;
   if (matchMedia("(pointer: fine)").matches)
     input.focus({ preventScroll: true });
   else focusFirst(list);

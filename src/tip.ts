@@ -1,4 +1,4 @@
-import { DECEL, h, reduced, zoomOf } from "./ui";
+import { DECEL, h, layer, reduced, zoomOf } from "./ui";
 
 // one shared tooltip. it reads data-tip, or the aria-label of icon buttons.
 // data-tip-clip means: only show it when the text is cut off
@@ -26,7 +26,8 @@ function show(t: HTMLElement) {
   on = t;
   el.textContent = msg;
   el.hidden = false;
-  if (!el.isConnected) document.body.append(el);
+  const home = layer();
+  if (el.parentElement !== home) home.append(el);
   const z = zoomOf(document.body);
   const r = t.getBoundingClientRect();
   const w = el.offsetWidth;

@@ -1,6 +1,7 @@
 import { gunzipSync, unzipSync, zipSync } from "fflate";
 
-import { PressError, bytes, out, type Ctx, type Out } from "./core";
+import type { Src } from "../formats";
+import { PressError, bytes, checkAbort, out, type Ctx, type Out } from "./core";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -89,7 +90,9 @@ function writeTar(files: Record<string, Uint8Array>) {
   return outp;
 }
 
-async function entries(ctx: Ctx): Promise<Record<string, Uint8Array>> {
+async function entries(
+  ctx: Pick<Ctx, "file" | "src">
+): Promise<Record<string, Uint8Array>> {
   const b = await bytes(ctx.file);
   switch (ctx.src.fmt) {
     case "ZIP": {
@@ -109,6 +112,57 @@ async function entries(ctx: Ctx): Promise<Record<string, Uint8Array>> {
     }
   }
   throw new PressError("errRead");
+}
+
+// what's inside, unpacking a file only once someone asks for it
+export async function listArchive(file: File, src: Src) {
+  if (src.fmt !== "ZIP")
+    return Object.entries(await entries({ file, src })).map(([name, data]) => ({
+      name,
+      size: data.length,
+      load: async () => new Blob([data as BlobPart]),
+    }));
+  const b = await bytes(file);
+  const found: { name: string; size: number; load(): Promise<Blob> }[] = [];
+  unzipSync(b, {
+    filter: f => {
+      if (!f.name.endsWith("/"))
+        found.push({
+          name: f.name,
+          size: f.originalSize,
+          load: async () => {
+            const got = unzipSync(b, { filter: g => g.name === f.name });
+            return new Blob([got[f.name] as BlobPart]);
+          },
+        });
+      return false;
+    },
+  });
+  return found;
+}
+
+// many files into one zip, untouched. Twins get a number so none is lost
+export async function packAll(files: File[], ctx: Ctx): Promise<Out> {
+  const all: Record<string, Uint8Array> = Object.create(null);
+  const taken = new Set<string>();
+  for (const [i, f] of files.entries()) {
+    const dot = f.name.lastIndexOf(".");
+    const stem = dot > 0 ? f.name.slice(0, dot) : f.name;
+    const ext = dot > 0 ? f.name.slice(dot) : "";
+    let name = f.name;
+    // Windows treats A.pdf and a.pdf as the same file
+    for (let n = 2; taken.has(name.toLowerCase()); n++)
+      name = `${stem} (${n})${ext}`;
+    taken.add(name.toLowerCase());
+    all[name] = await bytes(f);
+    checkAbort(ctx.signal);
+    ctx.progress((0.6 * (i + 1)) / files.length);
+  }
+  return {
+    ...out(zipSync(all, { level: 6 }), ctx),
+    count: files.length,
+    countKind: "files",
+  };
 }
 
 export async function archiveTo(ctx: Ctx): Promise<Out> {

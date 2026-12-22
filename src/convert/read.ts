@@ -219,6 +219,9 @@ export async function fromHtml(
         blocks.push({
           t: "code",
           text: (c.textContent || "").replace(/\n$/, ""),
+          lang: /\blanguage-([\w#+-]+)/.exec(
+            c.querySelector("code")?.className || ""
+          )?.[1],
         });
       } else if (tag === "TABLE") {
         flushRuns();

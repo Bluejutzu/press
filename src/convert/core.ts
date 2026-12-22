@@ -9,7 +9,7 @@ export type Out = {
   fmt: string;
   // set when several outputs were bundled into one zip
   count?: number;
-  countKind?: "pages" | "sheets";
+  countKind?: "pages" | "sheets" | "files";
 };
 
 export type Ctx = {
@@ -50,7 +50,7 @@ export type Block =
   | { t: "p"; runs: Run[] }
   | { t: "li"; ordered: boolean; depth: number; runs: Run[] }
   | { t: "quote"; runs: Run[] }
-  | { t: "code"; text: string }
+  | { t: "code"; text: string; lang?: string }
   | { t: "img"; img: Img }
   | { t: "table"; rows: string[][]; head: boolean }
   | { t: "hr" }

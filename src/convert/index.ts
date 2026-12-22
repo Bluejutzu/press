@@ -19,10 +19,12 @@ export async function convert(
     status(k: Key | null): void;
     signal: AbortSignal;
     trace?: string;
-  }
+  },
+  pack?: File[]
 ): Promise<Out> {
   const [cat, fmt] = split(target);
   const ctx: Ctx = { file, src, cat, fmt, base: baseName(file.name), ...hooks };
+  if (pack) return (await import("./archive")).packAll(pack, ctx);
   if (cat === "archive") return (await import("./archive")).archiveTo(ctx);
   switch (src.cat) {
     case "image":

@@ -1,6 +1,7 @@
 import type { Cat } from "./formats";
 import { lang, onLang, t } from "./i18n";
 import { errInfo, log } from "./log";
+import { LoadError, openPreview, peekable, type PvItem } from "./preview";
 import type { Placed } from "./save";
 import { DECEL, fmtSize, glyph, h, icon, leave, reduced, zoomOf } from "./ui";
 
@@ -236,10 +237,6 @@ const place = (e: Entry) =>
       ? t("inFolder", { dir: e.dir || "" })
       : t("inPicked");
 
-const viewable = (e: Entry) =>
-  ["image", "video", "audio"].includes(e.cat) ||
-  ["PDF", "TXT", "HTML", "JSON", "XML", "MD", "CSV"].includes(e.fmt);
-
 // asks for read access when needed; a click counts as the go-ahead the browser wants
 async function getFile(e: Entry) {
   if (!e.handle && e.copy)
@@ -269,6 +266,27 @@ function problem(err: unknown) {
   if (n === "NotAllowedError" || n === "SecurityError")
     return t("histNoAccess");
   return t("histFailed");
+}
+
+// everything in the list that can still be opened, for stepping through in the preview
+function reachable(now: Entry, file: File): PvItem[] {
+  return entries
+    .filter(e => e.handle || e.copy)
+    .map(e => ({
+      key: String(e.id),
+      after: {
+        name: e.name,
+        src: { cat: e.cat, fmt: e.fmt },
+        size: e.size,
+        from: e.from,
+        load: () =>
+          e === now
+            ? Promise.resolve(file)
+            : getFile(e).catch(err => {
+                throw new LoadError(problem(err));
+              }),
+      },
+    }));
 }
 
 function row(e: Entry, i: number) {
@@ -321,24 +339,27 @@ function row(e: Entry, i: number) {
   };
 
   const btns: HTMLElement[] = [];
+  let peek: { eye: HTMLElement; open(): void } | null = null;
   if (e.handle || e.copy) {
-    if (viewable(e))
-      btns.push(
-        h(
-          "button",
-          {
-            class: "icon-btn md hv press",
-            "aria-label": t("histOpen", { name: e.name }),
-
-            onclick: act("open", f => {
-              const url = URL.createObjectURL(f);
-              window.open(url, "_blank", "noopener");
-              setTimeout(() => URL.revokeObjectURL(url), 60_000);
-            }),
-          },
-          icon("open", 16, 2)
-        )
-      );
+    const eye = h(
+      "button",
+      {
+        class: "icon-btn md hv press",
+        "aria-label": t("peek", { name: e.name }),
+        "data-tip": t("peekTip"),
+      },
+      icon("eye", 17, 1.8)
+    );
+    btns.push(eye);
+    // only opens once the file is really there, so a missing one says so in the list
+    peek = {
+      eye,
+      open: act("open", f => {
+        const from = thumb.getBoundingClientRect();
+        setOpen(false);
+        openPreview(() => reachable(e, f), String(e.id), from);
+      }),
+    };
     btns.push(
       h(
         "button",
@@ -402,6 +423,8 @@ function row(e: Entry, i: number) {
     ),
     h("div", { class: "dock-actions" }, ...btns)
   );
+
+  if (peek) peekable(el, thumb, peek.eye, peek.open);
 
   // quietly check files Press can already see, so missing ones say so up front
   if (e.handle)

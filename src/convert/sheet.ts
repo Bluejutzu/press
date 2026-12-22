@@ -15,19 +15,28 @@ type WorkBook = import("xlsx").WorkBook;
 let lib: Promise<XLSXLib> | null = null;
 export const xlsx = () => (lib ??= import("xlsx"));
 
-export async function readBook(ctx: Ctx): Promise<WorkBook> {
+// `rows` stops reading early, for when only the top is needed
+export async function readBook(
+  ctx: Pick<Ctx, "file" | "src">,
+  rows = 0
+): Promise<WorkBook> {
   const X = await xlsx();
   const { file, src } = ctx;
   if (src.fmt === "CSV" || src.fmt === "TSV")
     return X.read(await file.text(), {
       type: "string",
       cellDates: true,
+      sheetRows: rows,
       FS: src.fmt === "TSV" ? "\t" : undefined,
     });
-  return X.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+  return X.read(await file.arrayBuffer(), {
+    type: "array",
+    cellDates: true,
+    sheetRows: rows,
+  });
 }
 
-function grid(X: XLSXLib, wb: WorkBook, name: string) {
+export function grid(X: XLSXLib, wb: WorkBook, name: string) {
   const rows = X.utils.sheet_to_json<string[]>(wb.Sheets[name], {
     header: 1,
     raw: false,

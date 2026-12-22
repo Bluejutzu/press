@@ -45,6 +45,9 @@ export const reduced = () => {
     : matchMedia("(prefers-reduced-motion: reduce)").matches;
 };
 
+// phones get their own layouts: sheets from the bottom instead of popovers and panels
+export const phone = matchMedia("(max-width: 760px)");
+
 // set both so browsers without css `d` still draw the shape
 export function setD(p: Element, d: string) {
   p.setAttribute("d", d);
@@ -63,6 +66,12 @@ const ICONS = {
   arrow: "M5 12h14M13 6l6 6-6 6",
   lock: "M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9h-13z",
   search: "M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.2-4.2",
+  eye: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  minus: "M5 12h14",
+  trash: "M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7M10.5 11v5M13.5 11v5",
+  copy: "M9 9h11v11H9zM15 9V4H4v11h5",
+  wrap: "M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M15 15.5L12.5 18l2.5 2.5M4 18h4",
+  pack: "M4 8.5h16v11H4zM4 8.5l2-4h12l2 4M12 4.5v8.5M10 13h4",
   open: "M14 5h5v5M19 5l-8 8M17.5 13.5V19h-12V6.5H11",
   clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.2l2.8 1.8",
   brain:
@@ -157,6 +166,10 @@ export function glyph(
     },
   };
 }
+
+// tips and toasts have to go inside an open dialog, or it covers them
+export const layer = () =>
+  document.querySelector<HTMLElement>("dialog[open]") ?? document.body;
 
 export function pulse(el: Element | null | undefined) {
   if (!el || reduced()) return;
